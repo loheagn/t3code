@@ -147,7 +147,9 @@ import {
   FileSurfaceLoading,
 } from "./fileSurfaceChrome";
 import SourceFilePreview, { type ReadOnlySourceQuoteSelection } from "./ReadOnlySourcePreview";
+import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import {
+  extractEditorSelectedText,
   type FileLineSelectionRange,
   FileSelectionToolbar,
   hasNonCollapsedEditorSelection,
@@ -1315,8 +1317,11 @@ function EditableFileSurface({
       editor: { setSelections: (selections) => editorRef.current?.setSelections(selections) },
       isBlocked: () => hasOpenCommentForm,
       isIgnoredTarget: (event) =>
-        toolbarElementRef.current !== null &&
-        event.composedPath().includes(toolbarElementRef.current),
+        (toolbarElementRef.current !== null &&
+          event.composedPath().includes(toolbarElementRef.current)) ||
+        event
+          .composedPath()
+          .some((node) => isElementOfAnyWindow(node) && node.matches('[data-context-menu="true"]')),
       onDismiss: () => {
         setSelectedRange(null);
         if (
@@ -1478,6 +1483,12 @@ function EditableFileSurface({
           watchKeyboard
           toolbarElementRef={toolbarElementRef}
           resolveSelection={resolveEditorSelection}
+          resolveSelectedText={() =>
+            extractEditorSelectedText(
+              currentContents(),
+              editorRef.current?.getViewState().selections,
+            )
+          }
           onQuote={quoteSelectedRange}
           onComment={commentSelectedRange}
         />

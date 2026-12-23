@@ -216,6 +216,10 @@ export default function ReadOnlySourcePreview(props: {
           container={scrollContainer}
           resetKey={`${props.name}:${resolvedTheme}:${sourceRevision.version}`}
           resolveSelection={resolveQuoteSelection}
+          resolveSelectedText={() => {
+            const shadowRoot = scrollContainer?.querySelector("diffs-container")?.shadowRoot;
+            return shadowRoot ? (selection.copy(shadowRoot, rows) ?? null) : null;
+          }}
           onQuote={(range) => {
             onQuoteSelection({ ...range, contents: text });
             selection.clear();

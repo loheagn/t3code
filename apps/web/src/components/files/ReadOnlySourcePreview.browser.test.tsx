@@ -1,3 +1,4 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -7,9 +8,16 @@ import "~/index.css";
 import { render } from "../../../test/render";
 
 import { makeThreadOverlayAtom } from "~/components/chat/ChatOverlayHosts";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+
+function enableSelectionToolbar(): Disposable {
+  const previous = getClientSettings();
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, showSelectionToolbar: true });
+  return { [Symbol.dispose]: () => __setClientSettingsForTests(previous) };
+}
 
 // The pool starts its workers before showing any code, which can outlast a cold CI browser.
 vi.mock(import("~/components/DiffWorkerPoolProvider"), () => ({
@@ -179,6 +187,7 @@ describe("ReadOnlySourcePreview", () => {
   });
 
   it("shows a floating Quote button for highlighted lines and emits the exact line range", async () => {
+    using _toolbar = enableSelectionToolbar();
     const source = "line 1\nline 2\nline 3\nline 4\n";
     const onQuoteSelection = vi.fn();
     await getSyntaxHighlighterPromise("text");
@@ -233,6 +242,7 @@ describe("ReadOnlySourcePreview", () => {
   });
 
   it("selects, copies, and quotes a read-only source preview rendered in a pop-out window", async () => {
+    using _toolbar = enableSelectionToolbar();
     const source = `${Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
     const onQuoteSelection = vi.fn();
     await getSyntaxHighlighterPromise("text");

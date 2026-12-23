@@ -1,3 +1,4 @@
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import { useEffect, useEffectEvent, useRef } from "react";
@@ -9,6 +10,7 @@ import {
   resolveShortcutCommand,
   type ShortcutMatchContext,
 } from "../../keybindings";
+import { captureAssistantTextSelection } from "../../lib/assistantTextSelection";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { eventDocument, isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { isTerminalCloseConfirmPending } from "../../lib/terminalCloseConfirm";
@@ -236,14 +238,29 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
 
     if (!inSideChatPane && shouldTypeToFocusComposer(event)) {
       const shortcutContext = getShortcutContext();
-      const claimsCiteSelection =
-        (event.view?.document ?? document).querySelector(
-          '[data-assistant-cite-action="enabled"]',
-        ) !== null &&
+      const eventDoc = event.view?.document ?? document;
+      const isCiteShortcut =
         resolveShortcutCommand(event, keybindings, { context: shortcutContext }) ===
-          "chat.citeSelection";
+        "chat.citeSelection";
+      const hasCitableSelection =
+        isCiteShortcut &&
+        (eventDoc.querySelector('[data-assistant-cite-action="enabled"]') !== null ||
+          Array.from(
+            eventDoc.querySelectorAll<HTMLElement>(
+              '[data-assistant-citation-viewport][data-assistant-cite-capable="true"]',
+            ),
+          ).some((viewport) => {
+            const captured = captureAssistantTextSelection(
+              viewport,
+              eventDoc.defaultView?.getSelection() ?? null,
+            );
+            return (
+              captured !== null &&
+              captured.selector.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH
+            );
+          }));
       if (
-        !claimsCiteSelection &&
+        !hasCitableSelection &&
         !shortcutContext.terminalFocus &&
         !shortcutContext.previewFocus &&
         !shortcutContext.modelPickerOpen &&

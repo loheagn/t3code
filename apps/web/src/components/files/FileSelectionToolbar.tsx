@@ -1,5 +1,6 @@
 import type { EditorSelection } from "@pierre/diffs/edit";
-import { useGT } from "gt-react";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import { msg, useGT, useMessages } from "gt-react";
 import { MessageCircleIcon, QuoteIcon } from "lucide-react";
 import {
   useEffect,
@@ -11,17 +12,26 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { useClientSettings } from "~/hooks/useSettings";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
 } from "~/lib/selectionActions";
+import { readLocalApi } from "~/localApi";
 
 import { dismissChatOverlaysIn } from "../chat/dismissChatOverlaysIn";
 import { Button } from "../ui/button";
 import { usePortalContainer } from "../ui/portal-container";
+
+type FileSelectionContextMenuAction = "quote" | "comment" | "copy";
+
+const IGNORED_CONTEXT_MENU_TARGET_SELECTOR =
+  "[data-search-panel], [data-diff-comment-annotation], input, textarea";
 
 export interface FileLineSelectionRange {
   readonly startLine: number;
@@ -80,6 +90,43 @@ export function resolveEditorSelectedLineRange(
   return maxLine >= minLine ? { startLine: minLine, endLine: maxLine } : null;
 }
 
+/** Extracts selected text from non-collapsed Pierre editor selections. */
+export function extractEditorSelectedText(
+  text: string,
+  selections: ReadonlyArray<Pick<EditorSelection, "start" | "end">> | undefined,
+): string | null {
+  if (!selections || selections.length === 0) return null;
+  const lineStarts: number[] = [0];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
+  }
+  const offsetOf = (line: number, character: number) => {
+    const clampedLine = Math.max(0, Math.min(lineStarts.length - 1, line));
+    const lineStart = lineStarts[clampedLine]!;
+    const rawLineEnd =
+      clampedLine + 1 < lineStarts.length ? lineStarts[clampedLine + 1]! - 1 : text.length;
+    const lineEnd =
+      rawLineEnd > lineStart && text.charCodeAt(rawLineEnd - 1) === 13
+        ? rawLineEnd - 1
+        : rawLineEnd;
+    return Math.min(lineEnd, lineStart + Math.max(0, character));
+  };
+  const parts: string[] = [];
+  for (const selection of selections) {
+    const startIsAfter =
+      selection.start.line > selection.end.line ||
+      (selection.start.line === selection.end.line &&
+        selection.start.character > selection.end.character);
+    const start = startIsAfter ? selection.end : selection.start;
+    const end = startIsAfter ? selection.start : selection.end;
+    if (start.line === end.line && start.character === end.character) continue;
+    const startOffset = offsetOf(start.line, start.character);
+    const endOffset = offsetOf(end.line, end.character);
+    if (endOffset > startOffset) parts.push(text.slice(startOffset, endOffset));
+  }
+  return parts.length > 0 ? parts.join("\n") : null;
+}
+
 export function resolveVisibleSelectionPlacement(
   bounds: DOMRect,
   rects: ReadonlyArray<DOMRect>,
@@ -126,6 +173,7 @@ export function FileSelectionToolbar({
   watchKeyboard = false,
   toolbarElementRef,
   resolveSelection,
+  resolveSelectedText,
   onQuote,
   onComment,
 }: {
@@ -135,28 +183,103 @@ export function FileSelectionToolbar({
   readonly watchKeyboard?: boolean;
   readonly toolbarElementRef?: RefObject<HTMLDivElement | null>;
   readonly resolveSelection: () => ResolvedFileSelection | null;
+  readonly resolveSelectedText?: () => string | null;
   readonly onQuote: (range: FileLineSelectionRange) => void;
   readonly onComment?: (range: FileLineSelectionRange) => void;
 }) {
   const [activeSelection, setActiveSelection] = useState<ActiveFileSelection | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
+  const showSelectionToolbar = useClientSettings((settings) => settings.showSelectionToolbar);
   const gt = useGT();
+  const m = useMessages();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
 
   const isStale =
     activeSelection !== null &&
     (disabled ||
+      !showSelectionToolbar ||
       container === null ||
       activeSelection.container !== container ||
       activeSelection.resetKey !== resetKey);
   if (isStale) {
     setActiveSelection(null);
   }
-  const selection = isStale ? null : (activeSelection?.value ?? null);
+  const selection = isStale || !showSelectionToolbar ? null : (activeSelection?.value ?? null);
 
   const readSelection = useEffectEvent(() => resolveSelection());
+  const readSelectedText = useEffectEvent(() => resolveSelectedText?.() ?? null);
+  const handleContextMenu = useEffectEvent((event: MouseEvent) => {
+    if (disabled || event.defaultPrevented) return;
+    if (
+      event
+        .composedPath()
+        .some(
+          (node) =>
+            isElementOfAnyWindow(node) && node.matches(IGNORED_CONTEXT_MENU_TARGET_SELECTOR),
+        )
+    ) {
+      return;
+    }
+    const resolved = readSelection();
+    if (!resolved) return;
+    const api = readLocalApi();
+    if (!api) return;
+
+    const selectedText = readSelectedText();
+    const source = contextMenuSourceOf(event);
+    event.preventDefault();
+    event.stopPropagation();
+    actionsRef.current?.cancel();
+    setActiveSelection(null);
+
+    const items: ContextMenuItem<FileSelectionContextMenuAction>[] = [
+      {
+        id: "quote",
+        label: m(msg({ context: "verb, quotes selected code into the prompt" })`Quote`),
+      },
+      ...(onComment
+        ? ([
+            {
+              id: "comment",
+              label: m(msg({ context: "verb, adds a comment on selected code" })`Comment`),
+            },
+          ] as const)
+        : []),
+      ...(selectedText && selectedText.length > 0
+        ? ([
+            {
+              id: "copy",
+              label: m(msg("Copy")),
+              separatorBefore: true,
+            },
+          ] as const)
+        : []),
+    ];
+
+    const position =
+      source === "keyboard" && event.clientX === 0 && event.clientY === 0
+        ? { x: resolved.placement.anchorLeft, y: resolved.placement.selection.bottom }
+        : { x: event.clientX, y: event.clientY };
+
+    void api.contextMenu
+      .show(items, position, source)
+      .then((clicked) => {
+        if (clicked === "quote") {
+          onQuote(resolved.range);
+          return;
+        }
+        if (clicked === "comment") {
+          onComment?.(resolved.range);
+          return;
+        }
+        if (clicked === "copy" && selectedText) {
+          void writeTextToClipboard(selectedText).catch(() => undefined);
+        }
+      })
+      .catch(() => undefined);
+  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint
   useLayoutEffect(() => {
@@ -174,9 +297,18 @@ export function FileSelectionToolbar({
     toolbar.style.top = `${position.y}px`;
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes pointer, scroll, keyboard, and selection events on the file surface DOM
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to contextmenu on the file surface DOM for selection actions
   useEffect(() => {
     if (!container || disabled) return;
+    container.addEventListener("contextmenu", handleContextMenu);
+    return () => {
+      container.removeEventListener("contextmenu", handleContextMenu);
+    };
+  }, [container, disabled]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes pointer, scroll, keyboard, and selection events on the file surface DOM
+  useEffect(() => {
+    if (!container || disabled || !showSelectionToolbar) return;
     const clear = () => setActiveSelection(null);
     const update = () => {
       const next = readSelection();
@@ -217,7 +349,7 @@ export function FileSelectionToolbar({
       actions.dispose();
       actionsRef.current = null;
     };
-  }, [container, disabled, resetKey, view, watchKeyboard]);
+  }, [container, disabled, resetKey, showSelectionToolbar, view, watchKeyboard]);
 
   if (!selection || disabled) return null;
 

@@ -1896,6 +1896,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
             ref={attachTimelineViewportElement}
             className="relative h-full min-h-0 @container-size"
             data-assistant-citation-viewport="true"
+            data-assistant-cite-capable={
+              onCiteAssistantText && citationThreadRef ? "true" : undefined
+            }
             data-thread-find-key={listIdentityKey}
             data-timeline-loading={loading ? "true" : undefined}
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.

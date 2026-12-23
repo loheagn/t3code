@@ -424,6 +424,31 @@ export function AppearanceSettingsPanel() {
             />
           }
         />
+        <SettingsRow
+          {...searchableSetting("selection-toolbar")}
+          description={gt`Show a floating toolbar when selecting text in messages or files. Selection actions are always available in the right-click menu.`}
+          resetAction={
+            settings.showSelectionToolbar !== DEFAULT_UNIFIED_SETTINGS.showSelectionToolbar ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset selection toolbar to default`}
+                onClick={() =>
+                  updateSettings({
+                    showSelectionToolbar: DEFAULT_UNIFIED_SETTINGS.showSelectionToolbar,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.showSelectionToolbar}
+              onCheckedChange={(checked) =>
+                updateSettings({ showSelectionToolbar: Boolean(checked) })
+              }
+              aria-label={gt`Selection toolbar`}
+            />
+          }
+        />
         <AdvancedSettings
           targetIds={[
             searchableSetting("panel-animations").id,

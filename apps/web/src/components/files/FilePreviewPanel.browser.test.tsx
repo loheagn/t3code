@@ -1,12 +1,14 @@
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProjectReadFileError, type ProjectReadFileResult } from "@t3tools/contracts/project";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { StrictMode, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import appCss from "~/index.css?inline";
 import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { isMacPlatform } from "~/lib/utils";
@@ -1279,9 +1281,16 @@ describe("rendered Markdown relative images", () => {
   );
 });
 
+function enableSelectionToolbar(): Disposable {
+  const previous = getClientSettings();
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, showSelectionToolbar: true });
+  return { [Symbol.dispose]: () => __setClientSettingsForTests(previous) };
+}
+
 describe("source file highlight quoting", () => {
   it("quotes a multi-line highlighted selection into the composer and opens comment form from the floating toolbar", async () => {
     using _settings = setup();
+    using _toolbar = enableSelectionToolbar();
     const style = document.createElement("style");
     style.textContent = appCss;
     document.head.append(style);
@@ -1529,6 +1538,7 @@ describe("source file highlight quoting", () => {
 
   it("dismisses the floating toolbar on Escape and when the file reloads from disk", async () => {
     using _settings = setup();
+    using _toolbar = enableSelectionToolbar();
     const style = document.createElement("style");
     style.textContent = appCss;
     document.head.append(style);

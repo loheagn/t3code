@@ -11,7 +11,7 @@ import {
   remapFileCommentAnnotations,
   restoreFileCommentAnnotations,
 } from "./fileCommentAnnotations";
-import { resolveEditorSelectedLineRange } from "./FileSelectionToolbar";
+import { extractEditorSelectedText, resolveEditorSelectedLineRange } from "./FileSelectionToolbar";
 import {
   resolveFilePreviewPath,
   shouldShowFileExplorer,
@@ -2395,6 +2395,33 @@ describe("resolveEditorSelectedLineRange", () => {
         10,
       ),
     ).toEqual({ startLine: 2, endLine: 7 });
+  });
+});
+
+describe("extractEditorSelectedText", () => {
+  it("extracts single, multi-line, backward, and CRLF selections", () => {
+    const lf = "alpha\nbeta\ngamma";
+    expect(extractEditorSelectedText(lf, undefined)).toBeNull();
+    expect(
+      extractEditorSelectedText(lf, [
+        { start: { line: 0, character: 2 }, end: { line: 0, character: 2 } },
+      ]),
+    ).toBeNull();
+    expect(
+      extractEditorSelectedText(lf, [
+        { start: { line: 0, character: 1 }, end: { line: 0, character: 4 } },
+      ]),
+    ).toBe("lph");
+    expect(
+      extractEditorSelectedText(lf, [
+        { start: { line: 2, character: 3 }, end: { line: 0, character: 3 } },
+      ]),
+    ).toBe("ha\nbeta\ngam");
+    expect(
+      extractEditorSelectedText("first\r\nsecond\r\nthird", [
+        { start: { line: 0, character: 2 }, end: { line: 1, character: 3 } },
+      ]),
+    ).toBe("rst\r\nsec");
   });
 });
 

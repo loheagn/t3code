@@ -5,6 +5,9 @@ import {
 } from "@t3tools/contracts/assistantCitations";
 import { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
+import { msg, useMessages } from "gt-react";
 import {
   type MouseEvent,
   use,
@@ -15,12 +18,16 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { useClientSettings } from "~/hooks/useSettings";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
   captureAssistantTextSelection,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
 import { isEditableFocused } from "~/lib/editableFocus";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import {
   isSelectionRectVisible,
   observeSelectionActions,
@@ -29,11 +36,16 @@ import {
   selectionClipRects,
   type SelectionPoint,
 } from "~/lib/selectionActions";
-import { useOwnerWindow } from "~/lib/ownerWindow";
+import { readLocalApi } from "~/localApi";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+
+type AssistantSelectionContextMenuAction = "cite" | "ask-in-side-chat" | "read-from-here" | "copy";
+
+const NATIVE_CONTEXT_MENU_TARGET_SELECTOR =
+  "a[href], img, video, input, textarea, [contenteditable]";
 
 export function AssistantSelectionToolbar({
   viewport,
@@ -71,29 +83,53 @@ export function AssistantSelectionToolbar({
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const showSelectionToolbar = useClientSettings((settings) => settings.showSelectionToolbar);
+  const m = useMessages();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.isComposing || event.defaultPrevented) return;
     const toolbar = toolbarRef.current;
-    if (!toolbar || event.isComposing || event.defaultPrevented) return;
     const citeButton = citeButtonRef.current;
-    if (citeButton && !citeButton.disabled) {
-      const context = getShortcutContext?.(event.target) ?? {
-        editableFocus: isEditableFocused(event.target),
-      };
-      if (
-        resolveShortcutCommand(event, keybindings, { context }) === "chat.citeSelection" &&
-        // Screen readers can select reply text while focus stays in the composer.
-        (!context.editableFocus ||
-          (viewport !== null && captureAssistantTextSelection(viewport, view.getSelection())))
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        citeButton.click();
-        return;
+    const context = getShortcutContext?.(event.target) ?? {
+      editableFocus: isEditableFocused(event.target),
+    };
+    if (resolveShortcutCommand(event, keybindings, { context }) === "chat.citeSelection") {
+      if (toolbar && citeButton && !citeButton.disabled) {
+        if (
+          !context.editableFocus ||
+          (viewport !== null && captureAssistantTextSelection(viewport, view.getSelection()))
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          citeButton.click();
+          return;
+        }
+      } else if (!toolbar && onCite && viewport) {
+        const captured = captureAssistantTextSelection(viewport, view.getSelection());
+        const messageId = captured?.source.dataset.assistantCitationSource;
+        if (
+          captured &&
+          messageId &&
+          captured.selector.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH
+        ) {
+          const citation: AssistantCitation = {
+            version: 1,
+            ...threadRef,
+            messageId: MessageId.make(messageId),
+            ...captured.selector,
+          };
+          event.preventDefault();
+          event.stopPropagation();
+          if (onCite(citation, { source: captured.source, range: captured.range, viewport })) {
+            view.getSelection()?.removeAllRanges();
+          }
+          return;
+        }
       }
     }
     if (
+      !toolbar ||
       backgroundThread ||
       toolbar.contains(event.target as Node) ||
       event.key !== "Tab" ||
@@ -111,10 +147,135 @@ export function AssistantSelectionToolbar({
     action.focus({ preventScroll: true });
   });
 
+  const handleContextMenu = useEffectEvent((event: globalThis.MouseEvent) => {
+    if (!viewport || event.defaultPrevented) return;
+    const target = event.target;
+    if (
+      isElementOfAnyWindow(target) &&
+      target.closest(NATIVE_CONTEXT_MENU_TARGET_SELECTOR) !== null
+    ) {
+      return;
+    }
+    const nativeSelection = view.getSelection();
+    const captured = captureAssistantTextSelection(viewport, nativeSelection);
+    const messageId = captured?.source.dataset.assistantCitationSource;
+    if (!captured || !messageId) return;
+    const source = contextMenuSourceOf(event);
+    if (
+      source === "mouse" &&
+      !(
+        typeof target === "object" &&
+        target !== null &&
+        "nodeType" in target &&
+        captured.source.contains(target as Node)
+      )
+    ) {
+      return;
+    }
+    const typedMessageId = MessageId.make(messageId);
+    const readable = readFromHere?.canRead(typedMessageId) === true;
+    if (!onCite && !onAskInSideChat && !readable) return;
+    const api = readLocalApi();
+    if (!api) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    actionsRef.current?.cancel();
+    setSelection(null);
+
+    const citation: AssistantCitation = {
+      version: 1,
+      ...threadRef,
+      messageId: typedMessageId,
+      ...captured.selector,
+    };
+    const tooLong = citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
+    const sourceRect = captured.source.getBoundingClientRect();
+    const clonedRange = captured.range.cloneRange();
+    const sourceAnchor: AssistantCitationSourceAnchor = {
+      source: captured.source,
+      range: clonedRange,
+      viewport,
+      ...(source === "mouse"
+        ? { clickedAt: { x: event.clientX - sourceRect.left, y: event.clientY - sourceRect.top } }
+        : {}),
+    };
+    const copyPayload = nativeSelection ? chatMarkdownClipboardPayload(nativeSelection) : null;
+    const fallbackCopyText = nativeSelection?.toString() ?? citation.text;
+    const readStart = { container: clonedRange.startContainer, offset: clonedRange.startOffset };
+
+    const items: ContextMenuItem<AssistantSelectionContextMenuAction>[] = [];
+    if (onCite) {
+      items.push({
+        id: "cite",
+        label: tooLong
+          ? m(msg("Shorten selection"))
+          : m(msg({ context: "verb, button that quotes the selected text" })`Cite`),
+        disabled: tooLong,
+      });
+    }
+    if (onAskInSideChat) {
+      items.push({
+        id: "ask-in-side-chat",
+        label: m(msg("Ask in side chat")),
+        disabled: tooLong,
+      });
+    }
+    if (readable) {
+      items.push({
+        id: "read-from-here",
+        label: m(msg("Read from here")),
+      });
+    }
+    items.push({
+      id: "copy",
+      label: m(msg("Copy")),
+      separatorBefore: true,
+    });
+
+    const selectionRect = clonedRange.getBoundingClientRect();
+    const position =
+      source === "keyboard" && event.clientX === 0 && event.clientY === 0
+        ? { x: selectionRect.left, y: selectionRect.bottom }
+        : { x: event.clientX, y: event.clientY };
+
+    void api.contextMenu
+      .show(items, position, source)
+      .then((clicked) => {
+        if (clicked === "cite") {
+          if (!tooLong && onCite?.(citation, sourceAnchor)) {
+            view.getSelection()?.removeAllRanges();
+          }
+          return;
+        }
+        if (clicked === "ask-in-side-chat") {
+          if (!tooLong && onAskInSideChat?.(citation)) {
+            view.getSelection()?.removeAllRanges();
+          }
+          return;
+        }
+        if (clicked === "read-from-here") {
+          readFromHere?.read(citation.messageId, readStart.container, readStart.offset);
+          view.getSelection()?.removeAllRanges();
+          return;
+        }
+        if (clicked === "copy") {
+          if (copyPayload) {
+            void writeTextToClipboard(copyPayload.text, undefined, {
+              "text/html": copyPayload.html,
+            }).catch(() => undefined);
+          } else if (fallbackCopyText) {
+            void writeTextToClipboard(fallbackCopyText).catch(() => undefined);
+          }
+        }
+      })
+      .catch(() => undefined);
+  });
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
-    if (!toolbar || !selection) return;
+    if (!toolbar || !selection || !showSelectionToolbar) return;
     const viewport = { width: view.innerWidth, height: view.innerHeight };
     // Set before measuring: a narrow timeline wraps the actions, which changes the height, and
     // an earlier position near the right edge would wrap them sooner.
@@ -135,9 +296,21 @@ export function AssistantSelectionToolbar({
     if (!isWorking && toolbarRef.current) actionsRef.current?.selectionChanged();
   }, [isWorking]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selectionchange and keydown to track text selections in the viewport
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to keydown and contextmenu on the timeline viewport for selection actions
   useEffect(() => {
     if (!viewport) return;
+    // Cite belongs to whichever visible timeline owns the selection; Tab stays foreground-only.
+    if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
+    viewport.addEventListener("contextmenu", handleContextMenu);
+    return () => {
+      view.document.removeEventListener("keydown", handleKeyDown, true);
+      viewport.removeEventListener("contextmenu", handleContextMenu);
+    };
+  }, [hiddenThread, view, viewport]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selectionchange when the floating selection toolbar is enabled
+  useEffect(() => {
+    if (!viewport || !showSelectionToolbar) return;
     const clear = () => setSelection(null);
     const update = (release: SelectionPoint | null) => {
       const nativeSelection = view.getSelection();
@@ -206,18 +379,16 @@ export function AssistantSelectionToolbar({
       onDismiss: clear,
     });
     actionsRef.current = actions;
-    // Cite belongs to whichever visible timeline owns the selection; Tab stays foreground-only.
-    if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
     view.document.addEventListener("selectionchange", actions.selectionChanged);
     return () => {
-      view.document.removeEventListener("keydown", handleKeyDown, true);
       view.document.removeEventListener("selectionchange", actions.selectionChanged);
       actions.dispose();
       actionsRef.current = null;
+      clear();
     };
-  }, [hiddenThread, threadRef, view, viewport]);
+  }, [showSelectionToolbar, threadRef, view, viewport]);
 
-  if (!selection) return null;
+  if (!showSelectionToolbar || !selection) return null;
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
