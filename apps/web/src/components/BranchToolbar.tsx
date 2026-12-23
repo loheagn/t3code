@@ -67,6 +67,7 @@ import { openAddProjectToMachine } from "./AddProjectToMachineDialog";
 import { type AddProjectTarget, useAddProjectTargets } from "../hooks/useAddProjectTargets";
 import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
+import { WorktreeNameControl } from "./WorktreeNameControl";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
 import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
@@ -159,6 +160,8 @@ interface BranchToolbarProps {
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
   onStartFromOriginChange: (startFromOrigin: boolean) => void;
+  worktreeName?: string | null;
+  onWorktreeNameChange?: (worktreeName: string | null) => void;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   envLocked: boolean;
@@ -756,6 +759,8 @@ export const BranchToolbar = memo(function BranchToolbar({
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
   onStartFromOriginChange,
+  worktreeName = null,
+  onWorktreeNameChange,
   autoEnvironmentLabel,
   onAutoEnvironment,
   envLocked,
@@ -794,6 +799,7 @@ export const BranchToolbar = memo(function BranchToolbar({
     setDraftThreadContext(draftId ?? threadRef, {
       branch: previousWorktreeSeed.branch,
       worktreePath: previousWorktreeSeed.worktreePath,
+      worktreeName: null,
       envMode: "worktree",
       projectRef: activeProjectRef,
     });
@@ -841,6 +847,8 @@ export const BranchToolbar = memo(function BranchToolbar({
 
   const startsNewWorktree =
     showGitControls && effectiveEnvMode === "worktree" && activeWorktreePath === null;
+  const offersWorktreeName =
+    startsNewWorktree && !envModeLocked && !forceNewWorktree && onWorktreeNameChange !== undefined;
   const offersRepositoryChoice =
     startsNewWorktree &&
     !isServerThread &&
@@ -893,6 +901,14 @@ export const BranchToolbar = memo(function BranchToolbar({
           />
         ) : null}
         {showWorkspaceRow ? <RunContextSelector {...runContextProps} mode="workspace" /> : null}
+        {showWorkspaceRow && offersWorktreeName ? (
+          <WorktreeNameControl
+            displayMode="panel"
+            value={worktreeName}
+            onChange={onWorktreeNameChange}
+            {...(onComposerFocusRequest ? { onConfirmFocusComposer: onComposerFocusRequest } : {})}
+          />
+        ) : null}
         {showBranchRow ? (
           <BranchToolbarBranchSelector
             displayMode="panel"
@@ -968,6 +984,14 @@ export const BranchToolbar = memo(function BranchToolbar({
             />
           ) : null}
         </div>
+      ) : null}
+
+      {offersWorktreeName ? (
+        <WorktreeNameControl
+          value={worktreeName}
+          onChange={onWorktreeNameChange}
+          {...(onComposerFocusRequest ? { onConfirmFocusComposer: onComposerFocusRequest } : {})}
+        />
       ) : null}
 
       {offersRepositoryChoice ? (

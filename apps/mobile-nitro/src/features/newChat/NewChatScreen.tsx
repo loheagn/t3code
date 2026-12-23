@@ -2,6 +2,10 @@ import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
+  normalizeWorktreeNameInput,
+  resolveOptionalWorktreeNameValidationError,
+} from "@t3tools/client-runtime/worktree-name";
+import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
@@ -54,7 +58,7 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, dismissKeyboard } from "../../ui/uikit.ts";
+import { alert, dismissKeyboard, prompt } from "../../ui/uikit.ts";
 import { changeRequestTermKind } from "../pull-requests/pullRequestPresentation.ts";
 import { Composer } from "../thread/Composer.tsx";
 import { useNewChatContext } from "./newChatContext.ts";
@@ -463,6 +467,40 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
             }
           : {})}
       />
+      {worktree ? (
+        <InlineControl
+          icon="tag"
+          label={
+            draft.worktreeName ??
+            m(msg({ context: "short button label for custom worktree name" })`Name`)
+          }
+          onPress={() => {
+            void prompt({
+              title: m(msg("Worktree name")),
+              message: m(
+                msg("Used for both the worktree folder and new branch. Leave empty to auto-name."),
+              ),
+              placeholder: "feat/my-task",
+              initialValue: draft.worktreeName ?? "",
+              confirmText: m(msg("Save")),
+            }).then((rawValue) => {
+              if (rawValue === undefined) return;
+              const normalized = normalizeWorktreeNameInput(rawValue);
+              if (normalized.length === 0) {
+                updateNewChat({ worktreeName: null });
+                return;
+              }
+              const error = resolveOptionalWorktreeNameValidationError(normalized, mNow);
+              if (error !== null) {
+                alert(mNow(msg("Invalid worktree name")), error);
+                return;
+              }
+              updateNewChat({ worktreeName: normalized });
+            });
+          }}
+          chevron
+        />
+      ) : null}
       {worktree && (context.repositoryChoices?.length ?? 0) > 0 ? (
         <InlineControl
           icon="folder.badge.plus"

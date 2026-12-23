@@ -1,5 +1,9 @@
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  normalizeWorktreeNameInput,
+  resolveOptionalWorktreeNameValidationError,
+} from "@t3tools/client-runtime/worktree-name";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
@@ -965,6 +969,49 @@ export function NewTaskDraftScreen(props: {
         onPress={() => flow.setWorkspaceMode(flow.workspaceMode === "local" ? "worktree" : "local")}
         showChevron={false}
       />
+
+      {startsNewWorktree ? (
+        <View className="min-w-0 shrink">
+          <ComposerInlineControl
+            accessibilityHint={gt`Sets a custom folder and branch name for the new worktree`}
+            accessibilityLabel={
+              flow.worktreeName
+                ? gt`Worktree name: ${{ name: flow.worktreeName }}`
+                : gt`Set custom worktree name`
+            }
+            chevronDirection="right"
+            disabled={isComposerInteractionLocked}
+            icon="tag"
+            label={
+              flow.worktreeName ??
+              gt({ context: "short button label for custom worktree name" })`Name`
+            }
+            maxWidth="100%"
+            onPress={() => {
+              void Dialog.prompt({
+                title: gt`Worktree name`,
+                message: gt`Used for both the worktree folder and new branch. Leave empty to auto-name.`,
+                placeholder: "feat/my-task",
+                initialValue: flow.worktreeName ?? "",
+                confirmText: gt`Save`,
+                onConfirm: (rawValue) => {
+                  const normalized = normalizeWorktreeNameInput(rawValue);
+                  if (normalized.length === 0) {
+                    flow.setWorktreeName(null);
+                    return;
+                  }
+                  const error = resolveOptionalWorktreeNameValidationError(normalized, m);
+                  if (error !== null) {
+                    Dialog.alert(gt`Invalid worktree name`, error);
+                    return;
+                  }
+                  flow.setWorktreeName(normalized);
+                },
+              });
+            }}
+          />
+        </View>
+      ) : null}
 
       {offersRepositoryChoice ? (
         <View className="min-w-0 shrink">

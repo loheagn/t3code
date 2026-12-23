@@ -15,6 +15,11 @@ export function FormSection(props: FormSectionProps) {
   );
 }
 
-export function FormField({ label: _label, ...props }: FormFieldProps) {
-  return <TextInput {...props} className="rounded-[18px]" />;
+export function FormField({ label: _label, error, ...props }: FormFieldProps) {
+  return (
+    <>
+      <TextInput {...props} className="rounded-[18px]" />
+      {error ? <Text className="text-xs text-destructive">{error}</Text> : null}
+    </>
+  );
 }

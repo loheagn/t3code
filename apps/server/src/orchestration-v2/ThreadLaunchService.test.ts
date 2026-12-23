@@ -982,6 +982,37 @@ it.live("refuses a new worktree whose explicit branch already exists", () =>
           "feature/taken",
           "ThreadLaunchBranchExistsError",
         ]);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const existingNamedFolder = path.join(
+          config.worktreesDir,
+          path.basename(repo),
+          "feat-taken-folder",
+        );
+        yield* fs.makeDirectory(existingNamedFolder, { recursive: true });
+        const folderExists = yield* launches
+          .checkWorktreeBase({
+            projectId,
+            workspaceStrategy: {
+              type: "worktree",
+              baseRef: "main",
+              worktreeName: "feat/taken-folder",
+            },
+          })
+          .pipe(Effect.flip);
+        assert.equal(folderExists._tag, "ThreadLaunchWorktreeExistsError");
+        const namedBranchExists = yield* launches
+          .checkWorktreeBase({
+            projectId,
+            workspaceStrategy: {
+              type: "worktree",
+              baseRef: "main",
+              worktreeName: "feature/idle",
+            },
+          })
+          .pipe(Effect.flip);
+        assert.equal(namedBranchExists._tag, "ThreadLaunchBranchExistsError");
       }).pipe(Effect.provide(fixture.layer));
     }),
   ),
@@ -1133,6 +1164,40 @@ it.live(
             assert.lengthOf(createdFolder?.repositories ?? [], count - 1);
           }).pipe(Effect.provide(fixture.layer));
         }).pipe(Effect.provide(layerTaskFolders));
+      }),
+    ),
+);
+
+it.live(
+  "creates a worktree using the custom worktreeName for both folder and branch without renaming",
+  () =>
+    withGitRepo("launch-custom-worktree-name-", ({ repo }) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fixture = makeLaunchFixture({ workspaceRoot: repo });
+        yield* Effect.gen(function* () {
+          const launches = yield* ThreadLaunch.ThreadLaunchService;
+          const launched = yield* launches.launch(
+            launchInput({
+              command: "launch:custom-name",
+              thread: "thread:custom-name",
+              message: "Build custom naming feature",
+              workspace: {
+                type: "worktree",
+                baseRef: "main",
+                worktreeName: "feat/custom-wt",
+              },
+            }),
+          );
+          const settled = yield* preparationSettled(launched.threadId);
+          assert.equal(settled.runs[0]?.status, "starting");
+          assert.equal(settled.thread.branch, "feat/custom-wt");
+          assert.equal(path.basename(settled.thread.worktreePath ?? ""), "feat-custom-wt");
+          assert.equal(
+            path.basename(path.dirname(settled.thread.worktreePath ?? "")),
+            path.basename(repo),
+          );
+        }).pipe(Effect.provide(fixture.layer));
       }),
     ),
 );

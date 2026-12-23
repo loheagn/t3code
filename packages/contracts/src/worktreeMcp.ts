@@ -1,10 +1,15 @@
 import * as Schema from "effect/Schema";
 
-import { GitRefName, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { GitRefName, TrimmedNonEmptyString, WorktreeName } from "./baseSchemas.ts";
 
 /** Uses the managed worktree folder; handoff detaches the provider, ending this turn and resuming there next run. */
 export const WorktreeMcpHandoffInput = Schema.Struct({
   branch: GitRefName,
+  worktreeName: Schema.optional(
+    WorktreeName.annotate({
+      description: "Custom folder name for the worktree. Fails if already taken.",
+    }),
+  ),
   baseRef: Schema.optional(
     GitRefName.annotate({
       description: "Default: checked-out branch.",

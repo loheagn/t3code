@@ -1,6 +1,10 @@
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import {
+  normalizeWorktreeNameInput,
+  resolveOptionalWorktreeNameValidationError,
+} from "@t3tools/client-runtime/worktree-name";
 
 import {
   isClearComposerCommand,
@@ -258,6 +262,7 @@ interface ComposerSendInput {
   readonly sendEnvMode: DraftThreadEnvMode;
   /** Tracked repositories a new worktree takes; undefined leaves the choice to the server. */
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
+  readonly worktreeName: string | null;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -363,6 +368,7 @@ export function useComposerSend(input: ComposerSendInput) {
     runtimeMode,
     sendEnvMode,
     worktreeRepositories,
+    worktreeName,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -1163,6 +1169,18 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const prepareWorktree = baseBranchForWorktree !== null;
+    const normalizedWorktreeName =
+      prepareWorktree && worktreeName !== null ? normalizeWorktreeNameInput(worktreeName) : "";
+    if (prepareWorktree && normalizedWorktreeName.length > 0) {
+      const worktreeNameError = resolveOptionalWorktreeNameValidationError(
+        normalizedWorktreeName,
+        m,
+      );
+      if (worktreeNameError !== null) {
+        setThreadError(threadIdForSend, worktreeNameError);
+        return;
+      }
+    }
     // A project may set its worktrees up with its own commands, which run only once a person
     // has approved their text. Asking takes as long as the user does, so the draft is compared
     // across it like any other wait before a send.
@@ -1706,6 +1724,9 @@ export function useComposerSend(input: ComposerSendInput) {
                       ...(baseBranchForWorktree === undefined
                         ? plainProjectBaseBranch && { plainProjectBaseBranch }
                         : { baseBranch: baseBranchForWorktree }),
+                      ...(normalizedWorktreeName.length > 0
+                        ? { worktreeName: normalizedWorktreeName }
+                        : {}),
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },

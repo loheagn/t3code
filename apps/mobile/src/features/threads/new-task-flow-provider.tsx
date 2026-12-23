@@ -157,6 +157,8 @@ type NewTaskFlowContextValue = {
   readonly refreshWorktreeRepositoryChoices: () => void;
   readonly worktreeRepositorySelection: WorktreeRepositorySelection;
   readonly setWorktreeRepositories: (repositoryPaths: ReadonlyArray<string>) => void;
+  readonly worktreeName: string | null;
+  readonly setWorktreeName: (name: string | null) => void;
   readonly canChooseWorkspace: boolean;
   readonly selectedBranchName: string | null;
   readonly selectedWorktreePath: string | null;
@@ -446,6 +448,7 @@ export function NewTaskFlowProvider(
   // value keeps tracking the server setting when the config loads late.
   const draftStartFromOrigin = selectedProjectDraft.workspaceSelection?.startFromOrigin;
   const draftRepositories = workspaceSelection.repositories;
+  const draftWorktreeName = selectedProjectDraft.workspaceSelection?.worktreeName ?? null;
   const worktreeRepositorySelection = resolveWorktreeRepositorySelection(
     { choices: worktreeRepositoryChoices, chosen: draftRepositories },
     messages,
@@ -731,6 +734,7 @@ export function NewTaskFlowProvider(
         worktreePath: mode === "local" ? localSelection.worktreePath : selectedWorktreePath,
         ...(draftStartFromOrigin !== undefined ? { startFromOrigin: draftStartFromOrigin } : {}),
         ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
+        ...(draftWorktreeName !== null ? { worktreeName: draftWorktreeName } : {}),
         // Refs have not named the current branch yet; the selection follows it.
         ...(mode === "local" && localSelection.awaitsCurrentBranch
           ? { followsCurrentCheckout: true }
@@ -754,6 +758,7 @@ export function NewTaskFlowProvider(
         }),
         ...(draftStartFromOrigin !== undefined ? { startFromOrigin: draftStartFromOrigin } : {}),
         ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
+        ...(draftWorktreeName !== null ? { worktreeName: draftWorktreeName } : {}),
       },
     });
   };
@@ -769,6 +774,7 @@ export function NewTaskFlowProvider(
         worktreePath: selectedWorktreePath,
         startFromOrigin: value,
         ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
+        ...(draftWorktreeName !== null ? { worktreeName: draftWorktreeName } : {}),
         ...(selectedBranchName === null && workspaceSelection.followsCurrentCheckout
           ? { followsCurrentCheckout: true }
           : {}),
@@ -786,6 +792,19 @@ export function NewTaskFlowProvider(
       workspaceSelection: {
         ...(stored ?? { mode: workspaceMode, branch: null, worktreePath: null }),
         repositories: repositoryPaths,
+      },
+    });
+  };
+
+  const setWorktreeName = (name: string | null) => {
+    if (!selectedProjectDraftKey) {
+      return;
+    }
+    const stored = canChooseWorkspace ? selectedProjectDraft.workspaceSelection : undefined;
+    updateComposerDraftSettings(selectedProjectDraftKey, {
+      workspaceSelection: {
+        ...(stored ?? { mode: workspaceMode, branch: null, worktreePath: null }),
+        worktreeName: name,
       },
     });
   };
@@ -880,6 +899,9 @@ export function NewTaskFlowProvider(
         worktreePath: mode === "worktree" ? null : (workspaceSelection?.worktreePath ?? null),
         ...((workspaceSelection?.startFromOrigin ?? startFromOrigin)
           ? { startFromOrigin: true }
+          : {}),
+        ...(mode === "worktree" && workspaceSelection.worktreeName
+          ? { worktreeName: workspaceSelection.worktreeName }
           : {}),
         ...(mode === "worktree" ? worktreeCreation(workspaceSelection.repositories) : {}),
       },
@@ -988,6 +1010,8 @@ export function NewTaskFlowProvider(
     refreshWorktreeRepositoryChoices,
     worktreeRepositorySelection,
     setWorktreeRepositories,
+    worktreeName: draftWorktreeName,
+    setWorktreeName,
     canChooseWorkspace,
     selectedBranchName,
     selectedWorktreePath,

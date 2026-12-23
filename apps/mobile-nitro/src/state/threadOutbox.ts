@@ -78,6 +78,8 @@ const QueuedNewChat = Schema.Struct({
   startFromOrigin: Schema.Boolean,
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   repositories: Schema.optional(Schema.Array(Schema.String)),
+  /** Optional custom worktree folder and branch name. */
+  worktreeName: Schema.optional(Schema.String),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
   /** Context chips the first message carries, such as the pull request it is about. */
@@ -401,6 +403,7 @@ async function deliver(chat: QueuedNewChat) {
                     projectCwd: chat.projectCwd,
                     baseBranch: chat.branch ?? "HEAD",
                     ...(chat.startFromOrigin ? { startFromOrigin: true } : {}),
+                    ...(chat.worktreeName === undefined ? {} : { worktreeName: chat.worktreeName }),
                     ...(chat.repositories === undefined
                       ? {}
                       : { repositories: chat.repositories.map((path) => ({ path })) }),

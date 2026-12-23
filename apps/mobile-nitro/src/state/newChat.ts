@@ -69,6 +69,8 @@ export type NewChatDraft = {
   readonly startFromOrigin: boolean | null;
   /** Tracked repositories the new worktree takes, by path; null leaves the choice to the server. */
   readonly repositories: ReadonlyArray<string> | null;
+  /** Optional custom worktree folder and branch name; null lets the server auto-name. */
+  readonly worktreeName?: string | null;
   /** A pull request the thread starts from, in its own worktree at the PR's head. */
   readonly pullRequestReference?: string;
 };
@@ -81,19 +83,26 @@ const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
   baseBranch: null,
   startFromOrigin: null,
   repositories: null,
+  worktreeName: null,
 });
 
 /** Points the draft at another project; its branch and repository picks belonged to the old one. */
 export function selectNewChatProject(environmentId: EnvironmentId, projectId: ProjectId): void {
   if (appAtomRegistry.get(newChatDraftAtom) === null) beginNewChat();
-  updateNewChat({ environmentId, projectId, baseBranch: null, repositories: null });
+  updateNewChat({
+    environmentId,
+    projectId,
+    baseBranch: null,
+    repositories: null,
+    worktreeName: null,
+  });
 }
 
 /** Clears a removed project from the draft, unless the draft has since moved to another one. */
 export function leaveNewChatProject(environmentId: EnvironmentId, projectId: ProjectId): void {
   const draft = appAtomRegistry.get(newChatDraftAtom);
   if (draft?.environmentId !== environmentId || draft.projectId !== projectId) return;
-  updateNewChat({ projectId: null, baseBranch: null, repositories: null });
+  updateNewChat({ projectId: null, baseBranch: null, repositories: null, worktreeName: null });
 }
 
 export const newChatDraftAtom = Atom.make<NewChatDraft | null>(null).pipe(
@@ -407,6 +416,9 @@ export async function startNewChat(input: {
     startFromOrigin,
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
+      : {}),
+    ...(workspaceMode === "worktree" && draft.worktreeName
+      ? { worktreeName: draft.worktreeName }
       : {}),
     createdAt: new Date().toISOString(),
   }).catch((error: unknown) => {

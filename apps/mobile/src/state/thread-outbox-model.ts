@@ -58,6 +58,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   startFromOrigin: Schema.optional(Schema.Boolean),
   pullRequestReference: Schema.optional(Schema.String),
   repositories: Schema.optional(Schema.Array(Schema.String)),
+  worktreeName: Schema.optional(Schema.String),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
 });
 
@@ -95,6 +96,7 @@ export interface QueuedThreadCreation {
   readonly pullRequestReference?: string;
   /** Tracked repositories the new worktree takes, by path; absent leaves the choice to the server. */
   readonly repositories?: ReadonlyArray<string>;
+  readonly worktreeName?: string;
   /** The project folder is no Git repository, so a new worktree needs no base branch. */
   readonly startsFromRepositoryDefaults?: boolean;
 }

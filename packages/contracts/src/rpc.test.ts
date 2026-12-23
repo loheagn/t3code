@@ -77,6 +77,12 @@ describe("WebSocket RPC contracts", () => {
     const request = { cwd: "/repo", refName: "main", newRefName: "feature/x" };
 
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
+    expect(Exit.isSuccess(decode({ ...request, path: null, worktreeName: "feat/custom" }))).toBe(
+      true,
+    );
+    expect(Exit.isFailure(decode({ ...request, path: null, worktreeName: "../escape" }))).toBe(
+      true,
+    );
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
   });
 });

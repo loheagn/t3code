@@ -4014,6 +4014,13 @@ const layerWsRpc = (
                           message: cause.message,
                           cause,
                         }),
+                      ThreadLaunchWorktreeExistsError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
                       ThreadLaunchNotRepositoryError: (cause) =>
                         new OrchestrationV2ThreadLaunchError({
                           commandId: input.commandId,

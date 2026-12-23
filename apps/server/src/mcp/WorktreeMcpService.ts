@@ -316,6 +316,9 @@ const make = Effect.gen(function* () {
                         newRefName: input.branch,
                         baseRefName,
                         path: null,
+                        ...(input.worktreeName !== undefined
+                          ? { worktreeName: input.worktreeName }
+                          : {}),
                       },
                       { preparedCheckout },
                     )
@@ -324,6 +327,9 @@ const make = Effect.gen(function* () {
                     .create({
                       plan: taskPlan,
                       branch: input.branch,
+                      ...(input.worktreeName !== undefined
+                        ? { worktreeName: input.worktreeName }
+                        : {}),
                       projectStart: { refName: worktreeBaseRef, baseRefName },
                       baseBranch: input.baseRef,
                       startFromOrigin,

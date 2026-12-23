@@ -13,11 +13,12 @@ export function FormSection(props: FormSectionProps) {
   );
 }
 
-export function FormField({ label, ...props }: FormFieldProps) {
+export function FormField({ label, error, ...props }: FormFieldProps) {
   return (
     <>
       {label ? <Text className="text-sm text-foreground-secondary">{label}</Text> : null}
       <TextInput {...props} className="rounded-xl bg-sheet-solid" />
+      {error ? <Text className="text-xs text-destructive">{error}</Text> : null}
     </>
   );
 }

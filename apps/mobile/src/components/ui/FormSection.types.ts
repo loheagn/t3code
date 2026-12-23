@@ -11,5 +11,6 @@ export interface FormSectionProps {
 export interface FormFieldProps extends Omit<AppTextInputProps, "className"> {
   /** Shown where the platform labels fields; the placeholder carries it elsewhere. */
   readonly label?: string;
+  readonly error?: string | null;
   readonly accessibilityLabel: string;
 }

@@ -999,6 +999,8 @@ export default function ChatView(props: ChatViewProps) {
     pendingServerThreadStartFromOriginByThreadId,
     setPendingServerThreadStartFromOriginByThreadId,
   ] = useState<Record<string, boolean>>({});
+  const [pendingServerThreadWorktreeNameByThreadId, setPendingServerThreadWorktreeNameByThreadId] =
+    useState<Record<string, string | null>>({});
   const legendListRef = useRef<LegendListRef | null>(null);
   const conversationArea = workspaceAreaProps("conversation", 1, gt`Conversation`);
   const [composerOverlayElement, setComposerOverlayElement] = useState<HTMLDivElement | null>(null);
@@ -2745,6 +2747,11 @@ export default function ChatView(props: ChatViewProps) {
       ? (pendingServerThreadStartFromOriginByThreadId[activeThread?.id ?? ""] ??
         activeProjectSettings.settings.newWorktreesStartFromOrigin)
       : false;
+  const worktreeName = isLocalDraftThread
+    ? (draftThread?.worktreeName ?? null)
+    : canOverrideServerThreadEnvMode
+      ? (pendingServerThreadWorktreeNameByThreadId[activeThread?.id ?? ""] ?? null)
+      : null;
   const worktreeRepositoryChoices = useWorktreeRepositoryChoices(activeProject, {
     revalidateOnReturn: isLocalDraftThread || canOverrideServerThreadEnvMode,
   });
@@ -3604,6 +3611,7 @@ export default function ChatView(props: ChatViewProps) {
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
+    onWorktreeNameChange,
     openProviderSetupStable,
   } = useComposerSelection({
     environmentId,
@@ -3622,6 +3630,7 @@ export default function ChatView(props: ChatViewProps) {
     canOverrideServerThreadEnvMode,
     setPendingServerThreadEnvModeEntry,
     setPendingServerThreadStartFromOriginByThreadId,
+    setPendingServerThreadWorktreeNameByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
   const { onResume, isResuming } = useComposerResume({
@@ -3666,6 +3675,7 @@ export default function ChatView(props: ChatViewProps) {
     runtimeMode,
     sendEnvMode,
     worktreeRepositories,
+    worktreeName,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -4710,6 +4720,8 @@ export default function ChatView(props: ChatViewProps) {
                                   onEnvModeChange={onEnvModeChangeStable}
                                   startFromOrigin={startFromOrigin}
                                   onStartFromOriginChange={onStartFromOriginChange}
+                                  worktreeName={worktreeName}
+                                  onWorktreeNameChange={onWorktreeNameChange}
                                   envMode={envMode}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
@@ -4856,6 +4868,8 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   startFromOrigin={startFromOrigin}
                   onStartFromOriginChange={onStartFromOriginChange}
+                  worktreeName={worktreeName}
+                  onWorktreeNameChange={onWorktreeNameChange}
                   {...(canCheckoutPullRequestIntoThread
                     ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
                     : {})}

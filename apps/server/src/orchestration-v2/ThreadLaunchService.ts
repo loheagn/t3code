@@ -8,6 +8,7 @@ import {
   CommandId,
   ProjectId,
   ThreadId,
+  worktreeFolderName,
   type MessageId,
   type RunId,
   type ScheduledTaskId,
@@ -35,6 +36,7 @@ import {
   TaskFolderError,
 } from "@t3tools/contracts/workspaceFolders";
 import { WORKTREE_SETUP_STAGE_ORDER } from "@t3tools/contracts/worktreeSetup";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -69,7 +71,9 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
@@ -98,6 +102,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly type: "worktree";
       readonly baseRef: string;
       readonly branch?: string | undefined;
+      readonly worktreeName?: string | undefined;
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
@@ -262,6 +267,20 @@ export class ThreadLaunchBranchConflictError extends Schema.TaggedError<ThreadLa
   }
 }
 
+export class ThreadLaunchWorktreeExistsError extends Schema.TaggedError<ThreadLaunchWorktreeExistsError>()(
+  "ThreadLaunchWorktreeExistsError",
+  {
+    projectId: ProjectId,
+    projectTitle: Schema.String,
+    worktreeName: Schema.String,
+    worktreePath: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Worktree "${this.worktreeName}" already exists at "${this.worktreePath}". Choose a different name.`;
+  }
+}
+
 export class ThreadLaunchNotRepositoryError extends Schema.TaggedError<ThreadLaunchNotRepositoryError>()(
   "ThreadLaunchNotRepositoryError",
   {
@@ -309,6 +328,7 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadLaunchBaseRefError
       | ThreadLaunchBranchExistsError
       | ThreadLaunchBranchConflictError
+      | ThreadLaunchWorktreeExistsError
       | ThreadLaunchNotRepositoryError
       | ThreadLaunchRepositoryUnusableError
       | TaskFolderError
@@ -365,6 +385,7 @@ const make = Effect.gen(function* () {
   const checkpointStore = yield* CheckpointStore.CheckpointStore;
   const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const serverConfig = yield* ServerConfig.ServerConfig;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
@@ -380,7 +401,9 @@ const make = Effect.gen(function* () {
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
       ? git.currentBranch(workspaceRoot).pipe(Effect.orElseSucceed(() => null))
-      : Effect.succeed(strategy.branch ?? null);
+      : strategy.type === "worktree"
+        ? Effect.succeed(strategy.branch ?? strategy.worktreeName ?? null)
+        : Effect.succeed(strategy.branch ?? null);
   const preparationScope = yield* Scope.make("sequential");
   const scheduledLaunches = yield* Ref.make<ReadonlySet<CommandId>>(new Set());
   yield* Effect.addFinalizer(() => Scope.close(preparationScope, Exit.void));
@@ -531,10 +554,81 @@ const make = Effect.gen(function* () {
       projectId: project.id,
       repositories: strategy.repositories,
     });
+    const { baseRef, worktreeName } = strategy;
+    const branch = strategy.branch ?? worktreeName;
+    const checkCustomWorktreeFolder = Effect.gen(function* () {
+      if (worktreeName === undefined) return;
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.orElseSucceed(() => ({ worktreesDirectory: "" })),
+      );
+      const parentDir = resolveWorktreesDirectory(
+        settings.worktreesDirectory,
+        serverConfig.worktreesDir,
+        path,
+        yield* HostProcess.HomeDirectory,
+      );
+      if (parentDir === null) return;
+      const containerName =
+        taskPlan === null
+          ? path.basename(path.resolve(cwd))
+          : path.basename(taskPlan.anchor) || "workspace";
+      const targetWorktreePath = path.join(
+        parentDir,
+        containerName,
+        worktreeFolderName(worktreeName),
+      );
+      if (yield* fileSystem.exists(targetWorktreePath).pipe(Effect.orElseSucceed(() => false))) {
+        return yield* new ThreadLaunchWorktreeExistsError({
+          projectId: project.id,
+          projectTitle: project.title,
+          worktreeName,
+          worktreePath: targetWorktreePath,
+        });
+      }
+    });
+    // Shares checkWorktreeBase's span across the project and each tracked repository.
+    const checkBranchCollisionsIn = Effect.fnUntraced(function* (
+      branches: ReadonlyArray<string>,
+      targetBranch: string,
+    ): Effect.fn.Return<void, ThreadLaunchBranchExistsError | ThreadLaunchBranchConflictError> {
+      if (branches.includes(targetBranch)) {
+        return yield* new ThreadLaunchBranchExistsError({
+          projectId: project.id,
+          projectTitle: project.title,
+          branch: targetBranch,
+        });
+      }
+      // Provisioning flattens temporary names that collide, so only explicit names are refused.
+      if (worktreeName === undefined && isTemporaryWorktreeBranch(targetBranch)) return;
+      const conflictingBranch = branches.find(
+        (existing) =>
+          existing.startsWith(`${targetBranch}/`) || targetBranch.startsWith(`${existing}/`),
+      );
+      if (conflictingBranch !== undefined) {
+        return yield* new ThreadLaunchBranchConflictError({
+          projectId: project.id,
+          projectTitle: project.title,
+          branch: targetBranch,
+          conflictingBranch,
+        });
+      }
+    });
+    const checkTaskPlanRepositoryBranches = Effect.gen(function* () {
+      if (taskPlan === null || worktreeName === undefined || branch === undefined) return;
+      for (const repository of taskPlan.repositories) {
+        const repoBranches = yield* git
+          .listLocalBranchNames(repository.path)
+          .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+        yield* checkBranchCollisionsIn(repoBranches, branch);
+      }
+    });
     // Each repository of a plain project folder starts from its own default branch.
-    if (taskPlan !== null && !taskPlan.projectIsRepository) return;
-    const { baseRef, branch } = strategy;
-    // Errors keep their order below: missing repository, then base ref, then branch exists or conflicts.
+    if (taskPlan !== null && !taskPlan.projectIsRepository) {
+      yield* checkCustomWorktreeFolder;
+      yield* checkTaskPlanRepositoryBranches;
+      return;
+    }
+    // Errors keep their order below: missing repository, then base ref, then worktree/branch exists or conflicts.
     const [repositoryRoot, hasBaseCommit, localBranches] = yield* Effect.all(
       [
         git.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => undefined)),
@@ -597,25 +691,10 @@ const make = Effect.gen(function* () {
         workspaceRoot: project.workspaceRoot,
         baseRef,
       });
+    yield* checkCustomWorktreeFolder;
     if (branch === undefined) return;
-    if (localBranches.includes(branch))
-      return yield* new ThreadLaunchBranchExistsError({
-        projectId: project.id,
-        projectTitle: project.title,
-        branch,
-      });
-    // Provisioning flattens temporary names that collide, so only explicit names are refused.
-    if (isTemporaryWorktreeBranch(branch)) return;
-    const conflictingBranch = localBranches.find(
-      (existing) => existing.startsWith(`${branch}/`) || branch.startsWith(`${existing}/`),
-    );
-    if (conflictingBranch !== undefined)
-      return yield* new ThreadLaunchBranchConflictError({
-        projectId: project.id,
-        projectTitle: project.title,
-        branch,
-        conflictingBranch,
-      });
+    yield* checkBranchCollisionsIn(localBranches, branch);
+    yield* checkTaskPlanRepositoryBranches;
   });
 
   const isNonGitProject: ThreadLaunchService["Service"]["isNonGitProject"] = Effect.fn(
@@ -728,7 +807,7 @@ const make = Effect.gen(function* () {
     if (input.workspaceStrategy.type === "worktree") {
       yield* setupTracker.begin({
         threadId,
-        branch: input.workspaceStrategy.branch ?? null,
+        branch: input.workspaceStrategy.branch ?? input.workspaceStrategy.worktreeName ?? null,
         baseRef: input.workspaceStrategy.baseRef,
         stages: WORKTREE_SETUP_STAGE_ORDER,
         ...(input.projectCheckStartedAt && { projectCheckStartedAt: input.projectCheckStartedAt }),
@@ -797,7 +876,11 @@ const make = Effect.gen(function* () {
         },
       );
 
-      const requestedBranch = input.workspaceStrategy.branch;
+      const requestedWorktreeName =
+        input.workspaceStrategy.type === "worktree"
+          ? input.workspaceStrategy.worktreeName
+          : undefined;
+      const requestedBranch = input.workspaceStrategy.branch ?? requestedWorktreeName;
       const generatedTemporaryBranch =
         input.workspaceStrategy.type === "worktree" && requestedBranch === undefined;
       let branch: string | null;
@@ -823,12 +906,15 @@ const make = Effect.gen(function* () {
           ? input.workspaceStrategy.worktreePath
           : null;
       // The agent waits for this LLM call; start it now so it overlaps fetch, checkout and setup.
+      const shouldRenameBranch =
+        branch !== null &&
+        (generatedTemporaryBranch ||
+          (requestedWorktreeName === undefined && isTemporaryWorktreeBranch(branch)));
       const branchName =
         reused === undefined &&
         initialMessage !== undefined &&
         (input.workspaceStrategy.type === "worktree" || worktreePath !== null) &&
-        branch !== null &&
-        (generatedTemporaryBranch || isTemporaryWorktreeBranch(branch))
+        shouldRenameBranch
           ? yield* generateBranchNameFor(
               worktreePath ?? project.workspaceRoot,
               initialMessage,
@@ -930,7 +1016,8 @@ const make = Effect.gen(function* () {
         if (
           branch !== null &&
           projectIsRepository &&
-          (generatedTemporaryBranch || isTemporaryWorktreeBranch(branch))
+          (generatedTemporaryBranch ||
+            (requestedWorktreeName === undefined && isTemporaryWorktreeBranch(branch)))
         ) {
           const parts = branch.split("/");
           for (let depth = 1; depth < parts.length; depth++) {
@@ -1002,6 +1089,9 @@ const make = Effect.gen(function* () {
                     newRefName: branch!,
                     baseRefName,
                     path: null,
+                    ...(requestedWorktreeName !== undefined
+                      ? { worktreeName: requestedWorktreeName }
+                      : {}),
                   },
                   { progress, preparedCheckout },
                 )
@@ -1025,6 +1115,9 @@ const make = Effect.gen(function* () {
                 .create({
                   plan: taskPlan,
                   branch: branch!,
+                  ...(requestedWorktreeName !== undefined
+                    ? { worktreeName: requestedWorktreeName }
+                    : {}),
                   projectStart: { refName: startRef, baseRefName },
                   baseBranch: input.workspaceStrategy.baseRef,
                   startFromOrigin: input.workspaceStrategy.startFromOrigin === true,
@@ -1116,7 +1209,8 @@ const make = Effect.gen(function* () {
         worktreePath !== null &&
         branch !== null &&
         initialMessage !== undefined &&
-        (generatedTemporaryBranch || isTemporaryWorktreeBranch(branch))
+        (generatedTemporaryBranch ||
+          (requestedWorktreeName === undefined && isTemporaryWorktreeBranch(branch)))
       ) {
         const oldBranch = branch;
         const worktreeCwd = worktreePath;

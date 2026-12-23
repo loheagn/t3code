@@ -56,6 +56,9 @@ interface ComposerSelectionInput {
   readonly setPendingServerThreadStartFromOriginByThreadId: Dispatch<
     SetStateAction<Record<string, boolean>>
   >;
+  readonly setPendingServerThreadWorktreeNameByThreadId: Dispatch<
+    SetStateAction<Record<string, string | null>>
+  >;
   readonly scheduleComposerFocus: () => void;
 }
 
@@ -81,6 +84,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     canOverrideServerThreadEnvMode,
     setPendingServerThreadEnvModeEntry,
     setPendingServerThreadStartFromOriginByThreadId,
+    setPendingServerThreadWorktreeNameByThreadId,
     scheduleComposerFocus,
   } = input;
   const messages = useMessages();
@@ -291,12 +295,30 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       });
     }
   };
+  const onWorktreeNameChange = (nextWorktreeName: string | null) => {
+    cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+    if (canOverrideServerThreadEnvMode && activeThreadId !== undefined) {
+      setPendingServerThreadWorktreeNameByThreadId((current) =>
+        current[activeThreadId] === nextWorktreeName
+          ? current
+          : { ...current, [activeThreadId]: nextWorktreeName },
+      );
+      return;
+    }
+    if (isLocalDraftThread) {
+      setDraftThreadContext(composerDraftTarget, {
+        worktreeName: nextWorktreeName,
+        workspaceExplicit: true,
+      });
+    }
+  };
   return {
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
     onStartFromOriginChange,
+    onWorktreeNameChange,
     openProviderSetupStable,
   };
 }

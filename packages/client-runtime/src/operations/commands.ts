@@ -208,6 +208,7 @@ interface StartThreadBootstrap {
     readonly baseBranch?: string;
     readonly plainProjectBaseBranch?: string;
     readonly branch?: string;
+    readonly worktreeName?: string;
     readonly startFromOrigin?: boolean;
     /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
@@ -914,6 +915,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       (existingThread !== undefined && input.modelSelection !== undefined
         ? { ...existingThread, modelSelection: input.modelSelection }
         : (yield* getProjection(input.threadId, { fields: [] })).thread);
+    const resolvedWorktreeBranch =
+      prepareWorktree === undefined
+        ? undefined
+        : (prepareWorktree.branch ?? prepareWorktree.worktreeName);
     const workspaceStrategy =
       prepareWorktree !== undefined
         ? {
@@ -924,7 +929,10 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             ...(prepareWorktree.plainProjectBaseBranch === undefined
               ? {}
               : { plainProjectBaseRef: prepareWorktree.plainProjectBaseBranch }),
-            ...(prepareWorktree.branch === undefined ? {} : { branch: prepareWorktree.branch }),
+            ...(resolvedWorktreeBranch === undefined ? {} : { branch: resolvedWorktreeBranch }),
+            ...(prepareWorktree.worktreeName === undefined
+              ? {}
+              : { worktreeName: prepareWorktree.worktreeName }),
             ...(prepareWorktree.startFromOrigin === undefined
               ? {}
               : { startFromOrigin: prepareWorktree.startFromOrigin }),

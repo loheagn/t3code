@@ -351,6 +351,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   const onCreateSelectedThreadWorktree = async (nextWorktree: {
     readonly baseBranch: string;
     readonly newBranch: string;
+    readonly worktreeName?: string;
   }) => {
     // A worktree moves the thread, which a repository beside it never does.
     if (!followsThreadBranch) return null;
@@ -363,8 +364,11 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
           input: {
             cwd: project.workspaceRoot,
             refName: nextWorktree.baseBranch,
-            newRefName: sanitizeNewRefName(nextWorktree.newBranch),
+            newRefName: nextWorktree.worktreeName ?? sanitizeNewRefName(nextWorktree.newBranch),
             path: null,
+            ...(nextWorktree.worktreeName !== undefined
+              ? { worktreeName: nextWorktree.worktreeName }
+              : {}),
           },
         });
         if (AsyncResult.isFailure(result)) {

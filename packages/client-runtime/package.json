@@ -68,6 +68,7 @@
     "./preview/epub-location": "./src/preview/epubLocation.ts",
     "./preview/server-browser-stream": "./src/preview/serverBrowserStream.ts",
     "./worktree-setup": "./src/worktreeSetup.ts",
+    "./worktree-name": "./src/worktreeName.ts",
     "./load-balancing": "./src/load-balancing.ts",
     "./project-favicon-cache": "./src/projectFaviconCache.ts",
     "./project-content-search": "./src/projectContentSearch.ts",

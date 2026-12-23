@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveCheckoutBranch } from "@t3tools/client-runtime/checkout-branch";
+import {
+  normalizeWorktreeNameInput,
+  resolveRequiredWorktreeNameValidationError,
+} from "@t3tools/client-runtime/worktree-name";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import type { VcsRef } from "@t3tools/contracts/git";
@@ -20,7 +24,7 @@ import { GroupedSection } from "../../../ui/Grouped.tsx";
 import { NavigationBar } from "../../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../../ui/ScrollPage.tsx";
 import { useTheme } from "../../../ui/theme.ts";
-import { dismissKeyboard } from "../../../ui/uikit.ts";
+import { alert, dismissKeyboard } from "../../../ui/uikit.ts";
 import { ChoiceRow, FieldRow } from "../../settings/controls.tsx";
 import {
   checkoutThreadBranch,
@@ -159,12 +163,18 @@ export function GitBranchesScreen() {
             fullWidth
             disabled={!allowed || baseBranch.length === 0 || worktreeBranch.trim().length === 0}
             onPress={() => {
-              const newBranch = worktreeBranch.trim();
-              if (target === null || baseBranch.length === 0 || newBranch.length === 0) return;
+              const normalizedName = normalizeWorktreeNameInput(worktreeBranch);
+              if (target === null || baseBranch.length === 0 || normalizedName.length === 0) return;
+              const validationError = resolveRequiredWorktreeNameValidationError(normalizedName, m);
+              if (validationError !== null) {
+                alert(m(msg("Invalid worktree name")), validationError);
+                return;
+              }
               dismissKeyboard();
               void createThreadWorktree(target, {
                 baseBranch,
-                newBranch,
+                newBranch: normalizedName,
+                worktreeName: normalizedName,
               }).then(finish);
             }}
           />

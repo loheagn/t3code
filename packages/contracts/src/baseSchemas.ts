@@ -87,6 +87,81 @@ export const GitRefName = Schema.String.pipe(
   ),
 ).check(isNonBlankGitRefName);
 
+const WORKTREE_NAME_MAX_BYTES = 120;
+const WINDOWS_RESERVED_WORKTREE_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const FORBIDDEN_WORKTREE_NAME_CHARS = /[\x00-\x1f\x7f ~^:?*[\]\\<>|"]/;
+
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      bytes += 4;
+      i++;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+export type WorktreeNameErrorReason = "empty" | "too_long" | "invalid_format" | "reserved_name";
+
+export function worktreeFolderName(name: string): string {
+  return trimAsciiWhitespace(name).replaceAll("/", "-");
+}
+
+export function validateWorktreeName(raw: string): WorktreeNameErrorReason | null {
+  const name = trimAsciiWhitespace(raw);
+  if (name.length === 0) return "empty";
+  if (
+    name === "@" ||
+    name.startsWith("-") ||
+    name.startsWith("/") ||
+    name.endsWith("/") ||
+    name.endsWith(".") ||
+    name.includes("//") ||
+    name.includes("..") ||
+    name.includes("@{") ||
+    FORBIDDEN_WORKTREE_NAME_CHARS.test(name)
+  ) {
+    return "invalid_format";
+  }
+  const parts = name.split("/");
+  if (parts.some((part) => part.length === 0 || part.startsWith(".") || part.endsWith(".lock"))) {
+    return "invalid_format";
+  }
+  const folder = name.replaceAll("/", "-");
+  if (
+    folder.length === 0 ||
+    folder === "." ||
+    folder === ".." ||
+    folder.endsWith(".") ||
+    folder.endsWith(" ")
+  ) {
+    return "invalid_format";
+  }
+  if (WINDOWS_RESERVED_WORKTREE_NAME.test(folder)) {
+    return "reserved_name";
+  }
+  if (utf8ByteLength(folder) > WORKTREE_NAME_MAX_BYTES) {
+    return "too_long";
+  }
+  return null;
+}
+
+const isValidWorktreeName = Schema.makeFilter(
+  (value: string) => validateWorktreeName(value) === null,
+  {
+    expected: "a valid worktree name",
+    toJsonSchema: () => [{ minLength: 1, maxLength: WORKTREE_NAME_MAX_BYTES }, true],
+    arbitraryConstraint: { minLength: 1, maxLength: WORKTREE_NAME_MAX_BYTES },
+  },
+);
+/** A user-chosen worktree name: valid as both a Git branch name and a managed folder name. */
+export const WorktreeName = GitRefName.check(isValidWorktreeName);
+export type WorktreeName = typeof WorktreeName.Type;
+
 export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 export const PortSchema = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));

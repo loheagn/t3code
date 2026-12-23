@@ -1,4 +1,9 @@
-import { type ProjectId, type ThreadId, trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
+import {
+  type ProjectId,
+  type ThreadId,
+  trimAsciiWhitespace,
+  worktreeFolderName,
+} from "@t3tools/contracts/baseSchemas";
 import {
   GitCommandError,
   type VcsCreateWorktreeInput,
@@ -168,6 +173,7 @@ export class TaskFolders extends Context.Service<
     readonly create: (input: {
       readonly plan: TaskFolderPlan;
       readonly branch: string;
+      readonly worktreeName?: string | undefined;
       /** Where the project folder's branch starts; unused when it is not a repository. */
       readonly projectStart: { readonly refName: string; readonly baseRefName: string };
       /**
@@ -993,6 +999,7 @@ const make = Effect.gen(function* () {
   const allocateRoot = Effect.fn("TaskFolders.allocateRoot")(function* (
     taskPlan: TaskFolderPlan,
     branch: string,
+    worktreeName?: string,
   ) {
     const parent = resolveWorktreesDirectory(
       (yield* settings.getSettings.pipe(Effect.orElseSucceed(() => ({ worktreesDirectory: "" }))))
@@ -1007,6 +1014,32 @@ const make = Effect.gen(function* () {
         detail:
           "The worktree location must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.",
       });
+    }
+    const allocateFailed = fail("create", "Could not create the worktree folder");
+    if (worktreeName !== undefined) {
+      const root = path.join(
+        parent,
+        path.basename(taskPlan.anchor) || "workspace",
+        worktreeFolderName(worktreeName),
+      );
+      yield* fileSystem
+        .makeDirectory(path.dirname(root), { recursive: true })
+        .pipe(Effect.mapError(allocateFailed));
+      const claimed = yield* fileSystem.makeDirectory(root).pipe(
+        Effect.as(true),
+        Effect.catchIf(
+          (cause) => cause.reason._tag === "AlreadyExists",
+          () => Effect.succeed(false),
+        ),
+        Effect.mapError(allocateFailed),
+      );
+      if (!claimed) {
+        return yield* new TaskFolderError({
+          operation: "create",
+          detail: `Worktree "${worktreeName}" already exists at "${root}". Choose a different name.`,
+        });
+      }
+      return root;
     }
     const hash = yield* digest.digest(
       Digest.sha256,
@@ -1023,7 +1056,6 @@ const make = Effect.gen(function* () {
       path.basename(taskPlan.anchor) || "workspace",
       `${prefix}-${Hex.encode(hash).slice(0, 16)}`,
     );
-    const allocateFailed = fail("create", "Could not create the worktree folder");
     yield* fileSystem
       .makeDirectory(path.dirname(base), { recursive: true })
       .pipe(Effect.mapError(allocateFailed));
@@ -1343,11 +1375,24 @@ const make = Effect.gen(function* () {
         nestsUnderAny(input.branch, [...names, projectNames])
           ? flattenTemporaryWorktreeBranchName(input.branch)
           : input.branch;
+      if (input.worktreeName !== undefined) {
+        const collisionRepo = taskPlan.repositories.find((_, index) =>
+          (names[index] ?? []).some((existing) => collides(existing, requested)),
+        );
+        if (collisionRepo !== undefined) {
+          return yield* new TaskFolderError({
+            operation: "create",
+            detail: `Branch "${requested}" already exists or conflicts in repository "${collisionRepo.name}". Choose a different name.`,
+          });
+        }
+      }
       // A name the project folder already has is Git's to refuse, as for a single worktree.
-      const branch = projectNames.some((existing) => collides(existing, requested))
-        ? requested
-        : freeBranchName(requested, [...names, projectNames]);
-      const root = yield* allocateRoot(taskPlan, branch);
+      const branch =
+        input.worktreeName !== undefined ||
+        projectNames.some((existing) => collides(existing, requested))
+          ? requested
+          : freeBranchName(requested, [...names, projectNames]);
+      const root = yield* allocateRoot(taskPlan, branch, input.worktreeName);
       // A failed store removal can leave rollback state behind after the directory is gone.
       failedCreations.delete(root);
       const baseBranch = normalizeBaseBranch(input.baseBranch);

@@ -180,6 +180,30 @@ it.live("lays a plain wrapper out as links around its repositories' worktrees", 
       const taskFolders = yield* TaskFolders.TaskFolders;
       assert.deepEqual(yield* taskFolders.find(path.join(root, "web", "src")), taskFolder);
 
+      const namedPlan = yield* taskFolders.plan({ projectId, repositories: [{ path: api }] });
+      assert.isNotNull(namedPlan);
+      const named = yield* taskFolders.create({
+        plan: namedPlan!,
+        branch: "feat/my-shop",
+        worktreeName: "feat/my-shop",
+        projectStart: { refName: "main", baseRefName: "main" },
+        startFromOrigin: false,
+        projectCommands: "permitted",
+      });
+      assert.equal(path.basename(named.taskFolder.root), "feat-my-shop");
+      assert.equal(named.branch, "feat/my-shop");
+      const duplicateNamed = yield* taskFolders
+        .create({
+          plan: namedPlan!,
+          branch: "feat/my-shop",
+          worktreeName: "feat/my-shop",
+          projectStart: { refName: "main", baseRefName: "main" },
+          startFromOrigin: false,
+          projectCommands: "permitted",
+        })
+        .pipe(Effect.flip);
+      assert.include(duplicateNamed.detail, "already exists");
+
       // A file of the thread's own keeps the folder, and a folder that stays keeps its links.
       yield* fileSystem.writeFileString(path.join(root, "draft.md"), "mine\n");
       yield* taskFolders.remove({ root, force: false, forget: true, projectCommands: "permitted" });

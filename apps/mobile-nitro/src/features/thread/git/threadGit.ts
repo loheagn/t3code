@@ -297,7 +297,11 @@ export function createThreadBranch(target: ThreadGitTarget, branch: string) {
 
 export function createThreadWorktree(
   target: ThreadGitTarget,
-  input: { readonly baseBranch: string; readonly newBranch: string },
+  input: {
+    readonly baseBranch: string;
+    readonly newBranch: string;
+    readonly worktreeName?: string;
+  },
 ) {
   return mutate(
     target,
@@ -312,8 +316,9 @@ export function createThreadWorktree(
           input: {
             cwd: target.workspaceRoot,
             refName: input.baseBranch,
-            newRefName: sanitizeNewRefName(input.newBranch),
+            newRefName: input.worktreeName ?? sanitizeNewRefName(input.newBranch),
             path: null,
+            ...(input.worktreeName !== undefined ? { worktreeName: input.worktreeName } : {}),
           },
         },
         { reportFailure: false },

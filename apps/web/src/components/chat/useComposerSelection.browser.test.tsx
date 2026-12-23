@@ -96,6 +96,7 @@ function Picker(props: {
     canOverrideServerThreadEnvMode: false,
     setPendingServerThreadEnvModeEntry: () => {},
     setPendingServerThreadStartFromOriginByThreadId: () => {},
+    setPendingServerThreadWorktreeNameByThreadId: () => {},
     scheduleComposerFocus: () => {},
   });
   return (

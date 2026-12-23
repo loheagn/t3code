@@ -15,6 +15,7 @@ import {
 } from "./agentFeedback.ts";
 import {
   GitRefName,
+  WorktreeName,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -928,6 +929,7 @@ const WorktreeLaunchStrategy = Schema.Struct({
   type: Schema.Literal("worktree"),
   baseRef: GitRefName,
   branch: Schema.optional(GitRefName),
+  worktreeName: Schema.optional(WorktreeName),
   startFromOrigin: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(
     Schema.Array(Schema.Struct({ path: NonBlankString }))

@@ -9371,6 +9371,41 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         );
         assert.equal(yield* fileSystem.exists(created.worktree.path), true);
 
+        const named = yield* driver.createWorktree(
+          {
+            cwd,
+            path: null,
+            refName: initialBranch,
+            newRefName: "feat/named-box",
+            worktreeName: "feat/named-box",
+          },
+          { worktreesDirectory },
+        );
+        assert.equal(
+          named.worktree.path,
+          pathService.join(worktreesDirectory, pathService.basename(cwd), "feat-named-box"),
+        );
+        assert.equal(
+          yield* git(named.worktree.path, ["branch", "--show-current"]),
+          "feat/named-box",
+        );
+        const duplicateNamed = yield* driver
+          .createWorktree(
+            {
+              cwd,
+              path: null,
+              refName: initialBranch,
+              newRefName: "feat/named-box-other",
+              worktreeName: "feat/named-box",
+            },
+            { worktreesDirectory },
+          )
+          .pipe(Effect.flip);
+        assert.include(duplicateNamed.detail, "already exists");
+        assert.notInclude(yield* driver.listLocalBranchNames(cwd), "feat/named-box-other");
+        yield* git(cwd, ["worktree", "remove", "--force", named.worktree.path]);
+        yield* git(cwd, ["branch", "-D", "feat/named-box"]);
+
         yield* git(cwd, ["worktree", "remove", "--force", created.worktree.path]);
         yield* git(cwd, ["branch", "-D", "feature/custom-dir"]);
         yield* fileSystem.makeDirectory(created.worktree.path);

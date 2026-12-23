@@ -48,6 +48,7 @@ const NewChat = Schema.Struct({
   baseBranch: Schema.NullOr(Schema.String),
   startFromOrigin: Schema.NullOr(Schema.Boolean),
   repositories: Schema.NullOr(Schema.Array(Schema.String)),
+  worktreeName: Schema.optionalKey(Schema.NullOr(Schema.String)),
   pullRequestReference: Schema.optionalKey(Schema.String),
 });
 

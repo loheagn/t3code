@@ -570,6 +570,7 @@ export interface ComposerDraftWorkspaceSelection {
    * server's default applies.
    */
   readonly repositories?: ReadonlyArray<string>;
+  readonly worktreeName?: string | null;
 }
 
 export type ComposerDraftSettingsUpdate = Pick<
@@ -590,6 +591,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   followsCurrentCheckout: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
+  worktreeName: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const ComposerDraftProjectSchema = Schema.Struct({
@@ -1539,7 +1541,9 @@ export async function removeDeliveredCloudQueuedMessage(
             (editor.workspaceSelection.startFromOrigin ?? false) !==
               (message.creation?.startFromOrigin ?? false) ||
             JSON.stringify(editor.workspaceSelection.repositories) !==
-              JSON.stringify(message.creation?.repositories))))
+              JSON.stringify(message.creation?.repositories) ||
+            (editor.workspaceSelection.worktreeName ?? null) !==
+              (message.creation?.worktreeName ?? null))))
     )
       continue;
     const drafts = { ...saved.drafts };

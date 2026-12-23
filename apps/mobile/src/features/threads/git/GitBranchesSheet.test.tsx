@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({
   branch: null as string | null,
   inputs: new Map<string, InputProps>(),
   actions: new Map<string, ActionProps>(),
-  worktrees: [] as Array<{ baseBranch: string; newBranch: string }>,
+  worktrees: [] as Array<{ baseBranch: string; newBranch: string; worktreeName?: string }>,
   focused: true,
   goBackCalls: 0,
   gitResult: Promise.resolve<object | null>(null),
@@ -77,7 +77,11 @@ vi.mock("../../../state/use-selected-thread-git-actions", () => ({
     canChangeThreadBranch: true,
     onCreateSelectedThreadBranch: () => state.gitResult,
     onCheckoutSelectedThreadBranch: () => state.gitResult,
-    onCreateSelectedThreadWorktree: (input: { baseBranch: string; newBranch: string }) => {
+    onCreateSelectedThreadWorktree: (input: {
+      baseBranch: string;
+      newBranch: string;
+      worktreeName?: string;
+    }) => {
       state.worktrees.push(input);
       return state.gitResult;
     },
@@ -136,7 +140,11 @@ it.each(["stale-branch"])(
     screen.render();
     screen.press("Create worktree");
     expect(state.worktrees).toEqual([
-      { baseBranch: "release/stable", newBranch: "feature/new-worktree" },
+      {
+        baseBranch: "release/stable",
+        newBranch: "feature/new-worktree",
+        worktreeName: "feature/new-worktree",
+      },
     ]);
   },
 );
@@ -151,6 +159,14 @@ it.each(["custom-base"])("preserves an edited base %j when status arrives", (bas
   expect(state.actions.get("Create worktree")!.disabled).toBe(base === "");
   screen.press("Create worktree");
   expect(state.worktrees).toEqual(
-    base === "" ? [] : [{ baseBranch: base, newBranch: "feature/new-worktree" }],
+    base === ""
+      ? []
+      : [
+          {
+            baseBranch: base,
+            newBranch: "feature/new-worktree",
+            worktreeName: "feature/new-worktree",
+          },
+        ],
   );
 });

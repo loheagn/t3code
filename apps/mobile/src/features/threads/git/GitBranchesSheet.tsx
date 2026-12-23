@@ -1,8 +1,12 @@
 import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
 import { resolveCheckoutBranch } from "@t3tools/client-runtime/checkout-branch";
+import {
+  normalizeWorktreeNameInput,
+  resolveOptionalWorktreeNameValidationError,
+} from "@t3tools/client-runtime/worktree-name";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { SheetHeader } from "../../../components/ui/SheetHeader";
@@ -27,6 +31,7 @@ type GitBranchesSheetProps = StaticScreenProps<{
 
 export function GitBranchesSheet(_props: GitBranchesSheetProps) {
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
   const { selectedThreadCwd } = useSelectedThreadWorktree();
@@ -72,6 +77,8 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
     worktreeBaseBranchOverride ?? currentBranch ?? selectedThread?.branch ?? "main";
   const baseBranch = trimAsciiWhitespace(worktreeBaseBranch);
   const [worktreeBranchName, setWorktreeBranchName] = useState("");
+  const normalizedWorktreeName = normalizeWorktreeNameInput(worktreeBranchName);
+  const worktreeNameError = resolveOptionalWorktreeNameValidationError(worktreeBranchName, m);
 
   const isThisCheckout = (branch: (typeof availableBranches)[number]) =>
     branch.current || branch.worktreePath === currentWorktreePath;
@@ -124,12 +131,13 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
           accessibilityLabel={gt`Worktree base branch`}
         />
         <FormField
-          label={gt`New branch`}
+          label={gt`Worktree & branch name`}
           value={worktreeBranchName}
           onChangeText={setWorktreeBranchName}
           placeholder="feature/mobile-thread"
           autoCapitalize="none"
           autoCorrect={false}
+          error={worktreeNameError}
           accessibilityLabel={gt`Worktree branch name`}
         />
         <SheetActionButton
@@ -140,13 +148,23 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
             !canChangeThreadBranch ||
             busy ||
             baseBranch.length === 0 ||
-            worktreeBranchName.trim().length === 0
+            normalizedWorktreeName.length === 0 ||
+            worktreeNameError !== null
           }
           onPress={() => {
-            const newBranch = worktreeBranchName.trim();
-            if (baseBranch.length === 0 || newBranch.length === 0) return;
+            if (
+              baseBranch.length === 0 ||
+              normalizedWorktreeName.length === 0 ||
+              worktreeNameError !== null
+            ) {
+              return;
+            }
             void gitActions
-              .onCreateSelectedThreadWorktree({ baseBranch, newBranch })
+              .onCreateSelectedThreadWorktree({
+                baseBranch,
+                newBranch: normalizedWorktreeName,
+                worktreeName: normalizedWorktreeName,
+              })
               .then((result) => {
                 if (result === null || !navigation.isFocused()) return;
                 setWorktreeBranchName("");

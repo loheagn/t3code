@@ -2,6 +2,7 @@ import { McpAttachmentInput } from "../attachment/input.ts";
 import {
   GitRefName,
   NonBlankString,
+  WorktreeName,
   NonNegativeInt,
   TrimmedNonEmptyString,
   ThreadId,
@@ -183,6 +184,12 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
     type: Schema.Literal("worktree"),
     baseRef: Schema.optional(GitRefName),
     branch: Schema.optional(GitRefName),
+    worktreeName: Schema.optional(
+      WorktreeName.annotate({
+        description:
+          "Custom folder name for the worktree (also the branch name when `branch` is omitted). Fails if already taken.",
+      }),
+    ),
     startFromOrigin: Schema.optional(Schema.Boolean),
     repositories: Schema.optional(
       Schema.Array(Schema.Struct({ path: NonBlankString }))
