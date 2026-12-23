@@ -1,0 +1,80 @@
+name: Sync Upstream Main
+
+on:
+  schedule:
+    # 00:00 America/Los_Angeles: 07:00 UTC during PDT (-0700), 08:00 UTC during PST (-0800).
+    - cron: "0 7 * * *"
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sync-upstream-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check Pacific Time schedule
+        id: schedule_check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CRON_SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "$EVENT_NAME" != "schedule" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          offset="$(TZ=America/Los_Angeles date +%z)"
+          if { [ "$CRON_SCHEDULE" = "0 7 * * *" ] && [ "$offset" = "-0700" ]; } || \
+             { [ "$CRON_SCHEDULE" = "0 8 * * *" ] && [ "$offset" = "-0800" ]; }; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping: cron '$CRON_SCHEDULE' does not match current America/Los_Angeles offset ($offset)."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.schedule_check.outputs.should_run == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - name: Sync upstream main
+        if: steps.schedule_check.outputs.should_run == 'true'
+        run: |
+          git remote add upstream https://github.com/pingdotgg/t3code.git
+          git fetch upstream main
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "Already up to date with pingdotgg/t3code@main."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git merge upstream/main --no-edit; then
+            echo "::error::Merge conflicts occurred while syncing pingdotgg/t3code@main. Resolve locally and push."
+            git merge --abort
+            exit 1
+          fi
+          git push origin main
+
+      - name: Ensure upstream workflows stay disabled
+        if: steps.schedule_check.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/${REPO}/actions/workflows" \
+            --jq '.workflows[] | select(.state == "active" and .path != ".github/workflows/sync-upstream.yml") | .id' | \
+          while read -r id; do
+            [ -n "$id" ] || continue
+            echo "Disabling upstream workflow id=${id}"
+            gh api --method PUT "repos/${REPO}/actions/workflows/${id}/disable"
+          done
