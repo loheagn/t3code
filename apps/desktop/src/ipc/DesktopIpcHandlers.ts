@@ -19,7 +19,10 @@ import {
 } from "./methods/localEnvironment.ts";
 import {
   getAdvertisedEndpoints,
+  getDevboxRelayStatus,
   getServerExposureState,
+  installDevboxRelayStatusForwarding,
+  setDevboxRelayConfig,
   setServerExposureMode,
   setTailscaleServeEnabled,
 } from "./methods/serverExposure.ts";
@@ -165,6 +168,9 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setServerExposureMode);
   yield* ipc.handle(setTailscaleServeEnabled);
   yield* ipc.handle(getAdvertisedEndpoints);
+  yield* ipc.handle(getDevboxRelayStatus);
+  yield* ipc.handle(setDevboxRelayConfig);
+  yield* installDevboxRelayStatusForwarding();
 
   yield* ipc.handle(getWslState);
   yield* ipc.handle(setWslBackendEnabled);

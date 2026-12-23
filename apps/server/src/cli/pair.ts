@@ -4,6 +4,7 @@ import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@t3tools/contracts/environment";
+import { normalizeRelayPublicUrl } from "@t3tools/shared/devboxRelay";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
@@ -214,7 +215,7 @@ const resolveTailscaleLocalTarget = (
   return { localPort: state.port };
 };
 
-const formatPairOutput = (input: {
+export const formatPairOutput = (input: {
   readonly serverLabel: string;
   readonly origin: string;
   readonly pairingUrl: string;
@@ -265,14 +266,14 @@ const probeEnvironmentDescriptor: (
   Effect.catch((outcome) => Effect.succeed(outcome)),
 );
 
-interface DiscoveredPairTarget {
+export interface DiscoveredPairTarget {
   readonly baseDir: string;
   readonly variant: PairStateVariant;
   readonly state: PersistedServerRuntimeState;
   readonly descriptor: ExecutionEnvironmentDescriptor;
 }
 
-const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
+export const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
   explicitBaseDir: string | undefined,
 ) {
   const bases: Array<string> = [];
@@ -335,7 +336,7 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
 });
 
 /** Use the discovered state directory, independent of ambient config variables. */
-const makePairServerConfig = Effect.fn(function* (input: {
+export const makePairServerConfig = Effect.fn(function* (input: {
   readonly target: DiscoveredPairTarget;
   readonly logLevel: ServerConfig.ServerConfig["Service"]["logLevel"];
 }) {
@@ -481,7 +482,7 @@ const resolveTailscalePairingBase = Effect.fn("pair.resolveTailscalePairingBase"
   },
 );
 
-const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
+export const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
   readonly config: ServerConfig.ServerConfig["Service"];
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly ttl: Option.Option<Duration.Duration>;
@@ -531,6 +532,32 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
   Flag.withDefault(DEFAULT_TAILSCALE_SERVE_PORT),
 );
 
+const relayUrlFlag = Flag.String("relay-url").pipe(
+  Flag.withAlias("relay"),
+  Flag.withDescription(
+    "Pair through a Devbox relay public URL (for example `http://10.0.0.5:4773`).",
+  ),
+  Flag.optional,
+);
+
+export class InvalidRelayUrlError extends Schema.TaggedError<InvalidRelayUrlError>()(
+  "InvalidRelayUrlError",
+  { url: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Invalid Devbox relay URL "${this.url}". Expected an http:// or https:// URL such as http://10.0.0.5:4773.`;
+  }
+}
+
+export class RelayServesOtherEnvironmentError extends Schema.TaggedError<RelayServesOtherEnvironmentError>()(
+  "RelayServesOtherEnvironmentError",
+  { relayUrl: Schema.String },
+) {
+  override get message(): string {
+    return `Devbox relay at ${this.relayUrl} currently forwards to a different T3 Code environment.`;
+  }
+}
+
 export const pairCommand = Command.make("pair", {
   baseDir: baseDirFlag,
   scopes: authScopesFlag(AuthStandardClientScopes),
@@ -538,6 +565,7 @@ export const pairCommand = Command.make("pair", {
   label: labelFlag,
   tailscale: tailscaleFlag,
   tailscaleServePort: tailscaleServePortFlag,
+  relayUrl: relayUrlFlag,
 }).pipe(
   Command.withDescription(
     "Mint a pairing token for a running T3 Code server and print it as a QR code.",
@@ -568,7 +596,30 @@ export const pairCommand = Command.make("pair", {
 
       const notes: Array<string> = [];
       let pairingBaseUrl: string;
-      if (flags.tailscale) {
+      if (Option.isSome(flags.relayUrl)) {
+        const policy = yield* ManagedPolicy.ManagedPolicy.pipe(Effect.provide(ManagedPolicy.layer));
+        if (!ManagedLimits.allowsRemoteClients(policy)) {
+          return yield* ManagedLimits.refuseRemoteClients(
+            policy,
+            "so pairing through a Devbox relay is disabled",
+          );
+        }
+        const rawRelayUrl = flags.relayUrl.value;
+        pairingBaseUrl = yield* Effect.try({
+          try: () => normalizeRelayPublicUrl(rawRelayUrl),
+          catch: (cause) => new InvalidRelayUrlError({ url: rawRelayUrl, cause }),
+        });
+        const probed = yield* probeEnvironmentDescriptor(pairingBaseUrl);
+        if (probed._tag === "descriptor") {
+          if (probed.descriptor.environmentId !== target.descriptor.environmentId) {
+            return yield* new RelayServesOtherEnvironmentError({ relayUrl: pairingBaseUrl });
+          }
+        } else {
+          notes.push(
+            `Could not verify ${pairingBaseUrl} from this machine yet. Make sure the Devbox relay is running and this machine is connected via \`t3 relay connect\` or Desktop Settings.`,
+          );
+        }
+      } else if (flags.tailscale) {
         // Serve stays on after this command exits, so refuse before turning it on.
         const policy = yield* ManagedPolicy.ManagedPolicy.pipe(Effect.provide(ManagedPolicy.layer));
         if (!ManagedLimits.allowsRemoteClients(policy)) {

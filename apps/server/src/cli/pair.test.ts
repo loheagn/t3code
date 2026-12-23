@@ -42,6 +42,7 @@ import { resolveHostCliCommand } from "./invocation.ts";
 import { ServePortOccupiedError } from "./pair.ts";
 
 import packageJson from "../../package.json" with { type: "json" };
+import { startDevboxRelayAgent, startDevboxRelayServer } from "@t3tools/shared/devboxRelay";
 import { buildPairingAppLink } from "@t3tools/shared/remote";
 
 const layerCliRuntime = Layer.mergeAll(
@@ -746,5 +747,64 @@ describe("auth pairing create --base-url", () => {
 
       assert.equal(issued.pairUrl, `${new URL(baseUrl).origin}/pair#token=${issued.credential}`);
     }),
+  );
+});
+
+describe("t3 pair --relay-url", () => {
+  it.live(
+    "verifies the Devbox relay forwards to the running server and prints its pairing URL",
+    () =>
+      withDescriptorServer((origin) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const baseDir = NodeFS.mkdtempSync(
+              NodePath.join(NodeOS.tmpdir(), "t3-cli-relay-pair-"),
+            );
+            const statePath = NodePath.join(baseDir, "userdata", "server-runtime.json");
+            const localPort = Number.parseInt(new URL(origin).port, 10);
+            yield* persistServerRuntimeState({
+              path: statePath,
+              state: {
+                ...baseState,
+                pid: process.pid,
+                port: localPort,
+                origin,
+              },
+            }).pipe(Effect.provide(NodeServices.layer));
+
+            const relay = yield* Effect.acquireRelease(
+              Effect.promise(() =>
+                startDevboxRelayServer({
+                  publicHost: "127.0.0.1",
+                  publicPort: 0,
+                  controlHost: "127.0.0.1",
+                  controlPort: 0,
+                  secret: "cli-pair-secret",
+                }),
+              ),
+              (running) => Effect.promise(() => running.close()),
+            );
+
+            const agent = yield* Effect.acquireRelease(
+              Effect.sync(() =>
+                startDevboxRelayAgent({
+                  relayHost: "127.0.0.1",
+                  controlPort: relay.controlPort,
+                  secret: "cli-pair-secret",
+                  localPort,
+                }),
+              ),
+              (handle) => Effect.sync(() => handle.stop()),
+            );
+            yield* Effect.promise(() => agent.waitUntilConnected(5_000));
+
+            const output = yield* captureStdout(
+              runCli(["pair", "--base-dir", baseDir, "--relay-url", relay.publicUrl]),
+            );
+            expect(output).toContain(`Pairing URL: ${relay.publicUrl}/pair#token=`);
+            expect(output).not.toContain("Could not verify");
+          }),
+        ),
+      ),
   );
 });

@@ -1,3 +1,4 @@
+import { DevboxRelayStatus, SetDevboxRelayConfigInput } from "@t3tools/contracts/devboxRelay";
 import {
   DesktopServerExposureModeSchema,
   DesktopServerExposureStateSchema,
@@ -5,9 +6,12 @@ import {
 import { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as DesktopLifecycle from "../../app/DesktopLifecycle.ts";
+import * as DesktopDevboxRelay from "../../backend/DesktopDevboxRelay.ts";
 import * as DesktopServerExposure from "../../backend/DesktopServerExposure.ts";
+import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
@@ -66,4 +70,38 @@ export const getAdvertisedEndpoints = DesktopIpc.makeIpcMethod({
     const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
     return yield* serverExposure.getAdvertisedEndpoints;
   }),
+});
+
+export const getDevboxRelayStatus = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.GET_DEVBOX_RELAY_STATUS_CHANNEL,
+  payload: Schema.Void,
+  result: DevboxRelayStatus,
+  handler: Effect.fn("desktop.ipc.serverExposure.getDevboxRelayStatus")(function* () {
+    const devboxRelay = yield* DesktopDevboxRelay.DesktopDevboxRelay;
+    return yield* devboxRelay.getStatus;
+  }),
+});
+
+export const setDevboxRelayConfig = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_DEVBOX_RELAY_CONFIG_CHANNEL,
+  payload: SetDevboxRelayConfigInput,
+  result: DevboxRelayStatus,
+  handler: Effect.fn("desktop.ipc.serverExposure.setDevboxRelayConfig")(function* (input) {
+    const devboxRelay = yield* DesktopDevboxRelay.DesktopDevboxRelay;
+    return yield* devboxRelay.setConfig(input);
+  }),
+});
+
+export const installDevboxRelayStatusForwarding = Effect.fn(
+  "desktop.ipc.serverExposure.installDevboxRelayStatusForwarding",
+)(function* () {
+  const devboxRelay = yield* DesktopDevboxRelay.DesktopDevboxRelay;
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
+  yield* devboxRelay.statusChanges.pipe(
+    Stream.drop(1),
+    Stream.runForEach((status) =>
+      electronWindow.sendAll(IpcChannels.DEVBOX_RELAY_STATUS_CHANGE_CHANNEL, status),
+    ),
+    Effect.forkScoped,
+  );
 });

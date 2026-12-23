@@ -35,6 +35,7 @@ import * as DesktopLinuxUrlHandler from "./DesktopLinuxUrlHandler.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopPreReadyPlatform from "./DesktopPreReadyPlatform.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
+import * as DesktopDevboxRelay from "../backend/DesktopDevboxRelay.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -307,6 +308,10 @@ const startLocalBackend = Effect.gen(function* () {
     yield* desktopWindow.showConnectingSplash;
   }
   yield* primaryBackend.start;
+  const devboxRelay = yield* Effect.serviceOption(DesktopDevboxRelay.DesktopDevboxRelay);
+  if (Option.isSome(devboxRelay)) {
+    yield* devboxRelay.value.configureLocalTarget({ localPort: backendPort });
+  }
   yield* logBootstrapInfo("bootstrap backend start requested");
   yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));
   // The renderer asks for this token first; minting it at readiness saves a round trip.

@@ -2,6 +2,7 @@ import {
   delegatableScopes,
   endpointDefaultPreferenceKey,
   environmentAccessLists,
+  isDevboxRelayEndpoint,
   isTailscaleHttpsEndpoint,
   selectPairingEndpoint,
 } from "@t3tools/client-runtime/environment-access";
@@ -135,6 +136,7 @@ import {
   ServerUpdatesAction,
   type ServerUpdateTarget,
 } from "../ServerUpdateAction";
+import { DevboxRelayRow } from "./DevboxRelayRow";
 import {
   AdvertisedEndpointListRow,
   CreatePairingLink,
@@ -703,22 +705,24 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
 
   const updateAccessSettings = useUpdateEnvironmentSettings(accessEnvironmentId);
   const tailscaleHttpsEndpoint = desktopAdvertisedEndpoints.find(isTailscaleHttpsEndpoint) ?? null;
+  const devboxRelayEndpoint = desktopAdvertisedEndpoints.find(isDevboxRelayEndpoint) ?? null;
   const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
-    ? desktopAdvertisedEndpoints.filter((endpoint) => !isTailscaleHttpsEndpoint(endpoint))
+    ? desktopAdvertisedEndpoints.filter(
+        (endpoint) => !isTailscaleHttpsEndpoint(endpoint) && !isDevboxRelayEndpoint(endpoint),
+      )
     : [];
-  const visibleDesktopAdvertisedEndpoints = tailscaleHttpsEndpoint
-    ? [...visibleDesktopNetworkAdvertisedEndpoints, tailscaleHttpsEndpoint]
-    : visibleDesktopNetworkAdvertisedEndpoints;
+  const visibleDesktopAdvertisedEndpoints = [
+    ...(devboxRelayEndpoint ? [devboxRelayEndpoint] : []),
+    ...visibleDesktopNetworkAdvertisedEndpoints,
+    ...(tailscaleHttpsEndpoint ? [tailscaleHttpsEndpoint] : []),
+  ];
   const defaultDesktopNetworkAdvertisedEndpoint = selectPairingEndpoint(
     visibleDesktopNetworkAdvertisedEndpoints,
     defaultAdvertisedEndpointKey,
   );
   const defaultDesktopAdvertisedEndpoint =
-    defaultDesktopNetworkAdvertisedEndpoint ??
-    selectPairingEndpoint(
-      tailscaleHttpsEndpoint ? [tailscaleHttpsEndpoint] : [],
-      defaultAdvertisedEndpointKey,
-    );
+    selectPairingEndpoint(visibleDesktopAdvertisedEndpoints, defaultAdvertisedEndpointKey) ??
+    defaultDesktopNetworkAdvertisedEndpoint;
   const defaultDesktopAdvertisedEndpointKey = defaultDesktopAdvertisedEndpoint
     ? endpointDefaultPreferenceKey(defaultDesktopAdvertisedEndpoint)
     : null;
@@ -1267,6 +1271,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 {renderNetworkAccessRow()}
                 {renderEndpointRows()}
                 {renderTailscaleRow()}
+                <DevboxRelayRow managed={remoteClientsDenial} />
                 {renderWslRow()}
               </>
             ) : canManageLocalBackend ? (

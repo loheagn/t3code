@@ -263,6 +263,19 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   setTailscaleServeEnabled: (input) =>
     ipcRenderer.invoke(IpcChannels.SET_TAILSCALE_SERVE_ENABLED_CHANNEL, input),
   getAdvertisedEndpoints: () => ipcRenderer.invoke(IpcChannels.GET_ADVERTISED_ENDPOINTS_CHANNEL),
+  getDevboxRelayStatus: () => ipcRenderer.invoke(IpcChannels.GET_DEVBOX_RELAY_STATUS_CHANNEL),
+  setDevboxRelayConfig: (input) =>
+    ipcRenderer.invoke(IpcChannels.SET_DEVBOX_RELAY_CONFIG_CHANNEL, input),
+  onDevboxRelayStatusChange: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, status: unknown) => {
+      if (typeof status !== "object" || status === null) return;
+      listener(status as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.DEVBOX_RELAY_STATUS_CHANGE_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.DEVBOX_RELAY_STATUS_CHANGE_CHANNEL, wrappedListener);
+    };
+  },
   getWslState: () => ipcRenderer.invoke(IpcChannels.GET_WSL_STATE_CHANNEL),
   setWslBackendEnabled: (enabled) =>
     ipcRenderer.invoke(IpcChannels.SET_WSL_BACKEND_ENABLED_CHANNEL, enabled),

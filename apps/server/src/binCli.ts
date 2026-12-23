@@ -28,6 +28,7 @@ import type { installCommand } from "./cli/install.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
 import type { projectCommand } from "./cli/project.ts";
+import type { relayCommand } from "./cli/relay.ts";
 import type { serveCommand, startCommand } from "./cli/serverCommand.ts";
 import { sharedServerCommandFlags } from "./cli/serverFlags.ts";
 import type { serviceCommand } from "./cli/service.ts";
@@ -126,6 +127,7 @@ type LoadedCliSubcommand =
   | typeof serveCommand
   | typeof appCommand
   | typeof pairCommand
+  | typeof relayCommand
   | typeof authCommand
   | typeof environmentCommand
   | typeof mcpCommand
@@ -203,6 +205,13 @@ function makeSubcommandEntries(
       name: "pair",
       description: "Mint a pairing token for a running T3 Code server and print it as a QR code.",
       load: () => import("./cli/pair.ts").then((m) => m.pairCommand),
+    },
+    {
+      name: "relay",
+      shortDescription: "Run or connect to a standalone Devbox relay.",
+      description:
+        "Run a standalone Devbox relay (`t3 relay serve`) or connect a running macOS server to it (`t3 relay connect`) so iPhone clients can pair and interact through Devbox.",
+      load: () => import("./cli/relay.ts").then((m) => m.relayCommand),
     },
     {
       name: "auth",

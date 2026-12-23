@@ -28,6 +28,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
+import * as DesktopDevboxRelay from "./DesktopDevboxRelay.ts";
 import * as DesktopNetworkInterfaces from "./DesktopNetworkInterfaces.ts";
 import { resolveTailscaleAdvertisedEndpoints } from "./tailscaleEndpointProvider.ts";
 
@@ -602,6 +603,8 @@ export const make = Effect.gen(function* () {
     changePermit.withPermit,
   );
 
+  const devboxRelay = yield* Effect.serviceOption(DesktopDevboxRelay.DesktopDevboxRelay);
+
   const getAdvertisedEndpoints = Effect.gen(function* () {
     const currentNetworkInterfaces = yield* readNetworkInterfaces;
     const state = yield* readCurrentState(currentNetworkInterfaces);
@@ -610,10 +613,16 @@ export const make = Effect.gen(function* () {
       exposure: toResolvedExposure(state),
       customHttpsEndpointUrls: config.desktopHttpsEndpointUrls,
     });
+    const devboxRelayEndpoint = Option.isSome(devboxRelay)
+      ? yield* devboxRelay.value.getAdvertisedEndpoint
+      : Option.none<AdvertisedEndpoint>();
+    const baseEndpoints = Option.isSome(devboxRelayEndpoint)
+      ? [...coreEndpoints, devboxRelayEndpoint.value]
+      : coreEndpoints;
 
     // Spawning Mac App Store Tailscale can prompt for TCC access even when exposure is disabled.
     if (state.mode !== "network-accessible" && !state.tailscaleServeEnabled) {
-      return coreEndpoints;
+      return baseEndpoints;
     }
 
     const tailscaleEndpoints = yield* resolveTailscaleAdvertisedEndpoints({
@@ -629,7 +638,7 @@ export const make = Effect.gen(function* () {
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
-    return [...coreEndpoints, ...tailscaleEndpoints];
+    return [...baseEndpoints, ...tailscaleEndpoints];
   }).pipe(Effect.withSpan("desktop.serverExposure.getAdvertisedEndpoints"));
 
   return DesktopServerExposure.of({

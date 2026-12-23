@@ -1,4 +1,8 @@
 import {
+  DEVBOX_RELAY_DEFAULT_CONTROL_PORT,
+  DevboxRelayConfig,
+} from "@t3tools/contracts/devboxRelay";
+import {
   DesktopServerExposureModeSchema,
   DesktopUpdateChannelSchema,
   type DesktopServerExposureMode,
@@ -33,8 +37,16 @@ const CustomFrontend = Schema.Union([
 ]);
 export type CustomFrontend = typeof CustomFrontend.Type;
 
+export const DEFAULT_DEVBOX_RELAY_CONFIG: DevboxRelayConfig = {
+  enabled: false,
+  relayHost: "",
+  controlPort: DEVBOX_RELAY_DEFAULT_CONTROL_PORT,
+  secret: "",
+};
+
 export interface DesktopSettings {
   readonly customFrontend: CustomFrontend | null;
+  readonly devboxRelay: DevboxRelayConfig;
   readonly localEnvironmentEnabled: boolean;
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
   readonly mainWindowBounds: DesktopWindowBounds | null;
@@ -77,6 +89,7 @@ export const DEFAULT_MAIN_WINDOW_SIZE = {
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   customFrontend: null,
+  devboxRelay: DEFAULT_DEVBOX_RELAY_CONFIG,
   localEnvironmentEnabled: true,
   linuxPasswordStore: DEFAULT_LINUX_PASSWORD_STORE,
   mainWindowBounds: null,
@@ -105,6 +118,7 @@ const optionalReadableKey = <S extends Schema.Top>(schema: S) =>
 
 const DesktopSettingsDocument = Schema.Struct({
   customFrontend: optionalReadableKey(CustomFrontend),
+  devboxRelay: optionalReadableKey(DevboxRelayConfig),
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   linuxPasswordStore: optionalReadableKey(Schema.Unknown),
   mainWindowBounds: optionalReadableKey(Schema.NullOr(DesktopWindowBoundsDocument)),
@@ -166,6 +180,9 @@ export class DesktopAppSettings extends Context.Service<
     readonly setCustomFrontend: (
       frontend: CustomFrontend | null,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setDevboxRelay: (
+      config: DevboxRelayConfig,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setLocalEnvironmentEnabled: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
@@ -222,6 +239,35 @@ export function normalizeMainWindowBounds(value: unknown): DesktopWindowBounds |
   return Option.getOrNull(decodeDesktopWindowBounds(value));
 }
 
+function normalizeDevboxRelayConfig(value: DevboxRelayConfig | undefined): DevboxRelayConfig {
+  if (!value) return DEFAULT_DEVBOX_RELAY_CONFIG;
+  const controlPort =
+    typeof value.controlPort === "number" &&
+    Number.isInteger(value.controlPort) &&
+    value.controlPort >= 1 &&
+    value.controlPort <= 65_535
+      ? value.controlPort
+      : DEVBOX_RELAY_DEFAULT_CONTROL_PORT;
+  const publicUrl = value.publicUrl?.trim();
+  return {
+    enabled: value.enabled === true,
+    relayHost: value.relayHost.trim(),
+    controlPort,
+    secret: value.secret.trim(),
+    ...(publicUrl ? { publicUrl } : {}),
+  };
+}
+
+function sameDevboxRelayConfig(left: DevboxRelayConfig, right: DevboxRelayConfig): boolean {
+  return (
+    left.enabled === right.enabled &&
+    left.relayHost === right.relayHost &&
+    left.controlPort === right.controlPort &&
+    left.secret === right.secret &&
+    (left.publicUrl ?? "") === (right.publicUrl ?? "")
+  );
+}
+
 function normalizeDesktopSettingsDocument(
   parsed: DesktopSettingsDocument,
   appVersion: string,
@@ -240,6 +286,7 @@ function normalizeDesktopSettingsDocument(
 
   return {
     customFrontend: parsed.customFrontend ?? null,
+    devboxRelay: normalizeDevboxRelayConfig(parsed.devboxRelay),
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
     mainWindowBounds,
@@ -265,6 +312,9 @@ function toDesktopSettingsDocument(
   const document: Mutable<DesktopSettingsDocument> = {};
 
   if (settings.customFrontend) document.customFrontend = settings.customFrontend;
+  if (!sameDevboxRelayConfig(settings.devboxRelay, defaults.devboxRelay)) {
+    document.devboxRelay = settings.devboxRelay;
+  }
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
   }
@@ -392,6 +442,13 @@ function setWslOnly(settings: DesktopSettings, enabled: boolean): DesktopSetting
         ...settings,
         wslOnly: enabled,
       };
+}
+
+function setDevboxRelay(settings: DesktopSettings, config: DevboxRelayConfig): DesktopSettings {
+  const normalized = normalizeDevboxRelayConfig(config);
+  return sameDevboxRelayConfig(settings.devboxRelay, normalized)
+    ? settings
+    : { ...settings, devboxRelay: normalized };
 }
 
 function setLocalEnvironmentEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {
@@ -623,6 +680,14 @@ export const make = Effect.gen(function* () {
     setCustomFrontend: Effect.fn("desktop.settings.setCustomFrontend")((customFrontend) =>
       persist((settings) => ({ ...settings, customFrontend })),
     ),
+    setDevboxRelay: Effect.fn("desktop.settings.setDevboxRelay")(function* (config) {
+      yield* Effect.annotateCurrentSpan({
+        enabled: config.enabled,
+        controlPort: config.controlPort,
+      });
+
+      return yield* persist((settings) => setDevboxRelay(settings, config));
+    }),
     setLocalEnvironmentEnabled: Effect.fn("desktop.settings.setLocalEnvironmentEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
@@ -721,6 +786,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         }),
         setCustomFrontend: Effect.fn("DesktopAppSettings.setCustomFrontend")((customFrontend) =>
           update((settings) => ({ ...settings, customFrontend })),
+        ),
+        setDevboxRelay: Effect.fn("DesktopAppSettings.setDevboxRelay")((config) =>
+          update((settings) => setDevboxRelay(settings, config)),
         ),
         setLocalEnvironmentEnabled: Effect.fn("DesktopAppSettings.setLocalEnvironmentEnabled")(
           function (enabled) {

@@ -410,6 +410,10 @@ export function isTailscaleHttpsEndpoint(endpoint: AdvertisedEndpoint): boolean 
   return endpoint.id.startsWith("tailscale-magicdns:");
 }
 
+export function isDevboxRelayEndpoint(endpoint: AdvertisedEndpoint): boolean {
+  return endpoint.id.startsWith("devbox-relay:");
+}
+
 export function endpointDefaultPreferenceKey(endpoint: AdvertisedEndpoint): string {
   if (endpoint.id.startsWith("desktop-loopback:")) {
     return "desktop-core:loopback:http";
@@ -425,6 +429,9 @@ export function endpointDefaultPreferenceKey(endpoint: AdvertisedEndpoint): stri
   }
   if (isTailscaleHttpsEndpoint(endpoint)) {
     return "tailscale:magicdns:https";
+  }
+  if (isDevboxRelayEndpoint(endpoint)) {
+    return "devbox-relay:tunnel";
   }
 
   let scheme = "unknown";

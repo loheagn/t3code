@@ -58,6 +58,10 @@ Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://ta
 - **Desktop**: Enable **Settings → Sharing & access → Tailscale HTTPS**. In WSL-only mode, sign in to Tailscale on Windows and keep WSL localhost forwarding enabled.
 - **CLI**: Run `t3 serve --tailscale-serve` or `t3 pair --tailscale` (use `--tailscale-serve-port` if 443 is taken; remove with `tailscale serve --https=443 --set-path=/ off`).
 
+### Devbox relay (private network / VPN)
+
+When your phone can reach an internal Linux devbox by IP and port over HTTP but cannot connect directly to your Mac, run `t3 relay serve` on the devbox and connect your Mac via **Settings → Sharing & access → Devbox relay** or `t3 relay connect`. Then mint a pairing QR code with **Authorized clients** or `t3 pair --relay-url http://<devbox-ip>:4773`. See [Devbox relay](./devbox-relay.md) for full setup and `systemd` / `launchd` auto-start daemon guides.
+
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.

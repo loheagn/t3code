@@ -1641,6 +1641,15 @@ const SETTINGS_SEARCH_ITEMS = [
     localBackendManagementOnly: true,
   },
   {
+    id: "devbox-relay",
+    title: msg("Devbox relay"),
+    to: "/settings/access",
+    targetId: "connections-environment",
+    searchTerms: [msg("devbox relay tunnel iphone mobile pair internal network proxy")],
+    desktopOnly: true,
+    localBackendManagementOnly: true,
+  },
+  {
     id: "wsl-backend",
     title: msg("WSL backend"),
     to: "/settings/access",

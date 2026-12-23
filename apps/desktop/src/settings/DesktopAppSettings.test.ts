@@ -251,6 +251,7 @@ describe("DesktopSettings", () => {
 
         assert.deepEqual(yield* settings.load, {
           customFrontend: null,
+          devboxRelay: DesktopAppSettings.DEFAULT_DEVBOX_RELAY_CONFIG,
           linuxPasswordStore: "auto",
           localEnvironmentEnabled: true,
           mainWindowBounds: null,
@@ -281,6 +282,7 @@ describe("DesktopSettings", () => {
 
         assert.deepEqual(yield* settings.load, {
           customFrontend: null,
+          devboxRelay: DesktopAppSettings.DEFAULT_DEVBOX_RELAY_CONFIG,
           linuxPasswordStore: "auto",
           localEnvironmentEnabled: true,
           mainWindowBounds: null,

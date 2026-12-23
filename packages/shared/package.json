@@ -35,6 +35,7 @@
     "./mobileSourceMaps": "./src/mobileSourceMaps.ts",
     "./model": "./src/model.ts",
     "./advertisedEndpoint": "./src/advertisedEndpoint.ts",
+    "./devboxRelay": "./src/devboxRelay.ts",
     "./agentAwareness": "./src/agentAwareness.ts",
     "./git": "./src/git.ts",
     "./sourceControl": "./src/sourceControl.ts",

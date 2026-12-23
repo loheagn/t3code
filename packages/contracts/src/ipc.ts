@@ -11,6 +11,7 @@ import type {
   BrowserImportSourceId,
 } from "./browserImport.ts";
 import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
+import type { DevboxRelayStatus, SetDevboxRelayConfigInput } from "./devboxRelay.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
@@ -1245,6 +1246,9 @@ export interface DesktopBridge {
     readonly port?: number;
   }) => Promise<DesktopServerExposureState>;
   getAdvertisedEndpoints: () => Promise<readonly AdvertisedEndpoint[]>;
+  getDevboxRelayStatus?: () => Promise<DevboxRelayStatus>;
+  setDevboxRelayConfig?: (input: SetDevboxRelayConfigInput) => Promise<DevboxRelayStatus>;
+  onDevboxRelayStatusChange?: (listener: (status: DevboxRelayStatus) => void) => () => void;
   getWslState: () => Promise<DesktopWslState>;
   setWslBackendEnabled: (enabled: boolean) => Promise<DesktopWslState>;
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
