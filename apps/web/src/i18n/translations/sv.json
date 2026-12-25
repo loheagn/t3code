@@ -12330,6 +12330,7 @@
   "1e8399e4f616e26d": "Disk-I/O",
   "e8b1eff0331c7115": "Lång väntetid",
   "4c87b38125336ea7": "Förhöjd väntetid",
+  "b462bf9af61df399": "Ny tråd i denna worktree",
   "8c4d63afc3ec27fc": "Ont om diskutrymme",
   "efe351f7ec99eea8": "Det gick inte att läsa upp det här svaret.",
   "15dd6ee655517763": "Det gick inte att återuppta uppläsningen.",

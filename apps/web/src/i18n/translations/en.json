@@ -12056,6 +12056,7 @@
   "1e8399e4f616e26d": "Disk I/O",
   "e8b1eff0331c7115": "High wait time",
   "4c87b38125336ea7": "Elevated wait time",
+  "b462bf9af61df399": "New thread in this worktree",
   "8c4d63afc3ec27fc": "Running low on disk space",
   "efe351f7ec99eea8": "Could not read this response.",
   "15dd6ee655517763": "Could not resume speech.",

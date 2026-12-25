@@ -132,6 +132,7 @@ import {
 } from "./chat/threadSelections";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import { resolveCheckoutBranch } from "@t3tools/client-runtime/checkout-branch";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
@@ -3745,6 +3746,16 @@ export default function ChatView(props: ChatViewProps) {
     });
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
+  const handleNewThreadInActiveWorktree = () => {
+    if (!activeProjectRef || !isServerThread || !activeWorktreePath) return;
+    void handleNewThread(activeProjectRef, {
+      branch: resolveCheckoutBranch(gitStatusQuery.data, activeThreadBranch),
+      worktreePath: activeWorktreePath,
+      envMode: "worktree",
+      startFromOrigin: false,
+    });
+  };
+  const handleNewThreadInActiveWorktreeStable = useStableCallback(handleNewThreadInActiveWorktree);
   const onComposerSendStable = useStableCallback(onSend);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
@@ -4874,6 +4885,7 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
                     : {})}
                   onComposerFocusRequest={scheduleComposerFocusStable}
+                  onNewThreadInWorktree={handleNewThreadInActiveWorktreeStable}
                   {...(isGitRepo ? { onOpenChanges: openChangesFromThreadPanelStable } : {})}
                   onRunProjectScript={runProjectScriptStable}
                   onAddProjectScript={saveProjectScriptStable}

@@ -11,6 +11,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveCheckoutBranch } from "@t3tools/client-runtime/checkout-branch";
 import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
+import { uuidv4 } from "../../../lib/uuid";
 import {
   CommonActions,
   StackActions,
@@ -30,6 +31,7 @@ import { groupedListInsets } from "../../../components/ui/listMetrics";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { SheetPane } from "../../../components/ui/SheetPane";
 import { InspectorSheetContext } from "../../layout/workspace-inspector-sheet";
+import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { filesystemEnvironment } from "../../../state/filesystem";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -81,6 +83,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
+  const selectDetail = useSelectWorkspaceDetail();
   const insets = useSafeAreaInsets();
   const presentation = props.presentation ?? "sheet";
   const isInspector = presentation === "inspector";
@@ -569,6 +572,32 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
           <Text selectable textRole="footnote" className="p-4 text-foreground-muted">
             {currentWorktreePath}
           </Text>
+          {selectedThread ? (
+            <ListRow
+              icon="square.and.pencil"
+              label={gt`New thread in this worktree`}
+              onPress={() => {
+                const open = () =>
+                  selectDetail({
+                    name: "Thread",
+                    params: {
+                      draft: {
+                        requestId: uuidv4(),
+                        environmentId: String(selectedThread.environmentId),
+                        projectId: String(selectedThread.projectId),
+                        branch: resolveCheckoutBranch(gitStatus.data, selectedThread.branch),
+                        worktreePath: currentWorktreePath,
+                      },
+                    },
+                  });
+                if (presentation === "sheet") {
+                  open();
+                } else {
+                  presentRoute(open);
+                }
+              }}
+            />
+          ) : null}
         </ListSection>
       ) : null}
     </NativeScrollView>

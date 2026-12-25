@@ -484,7 +484,7 @@ export function NewTaskDraftScreen(props: {
           flow.draftKey !== null &&
           selectedProject?.environmentId === directProject.environmentId &&
           selectedProject.id === directProject.id;
-        if (props.initialProjectRef?.branch) {
+        if (props.initialProjectRef?.branch || props.initialProjectRef?.worktreePath) {
           if (!showsDirectProject || !flow.draftKey) {
             setProject(directProject);
             return;
@@ -493,7 +493,7 @@ export function NewTaskDraftScreen(props: {
           updateComposerDraftSettings(flow.draftKey, {
             workspaceSelection: {
               mode: "local",
-              branch: props.initialProjectRef.branch,
+              branch: props.initialProjectRef.branch ?? null,
               worktreePath: props.initialProjectRef.worktreePath ?? null,
               startFromOrigin: false,
             },

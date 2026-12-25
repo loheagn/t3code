@@ -36,13 +36,13 @@ const NO_PAGES = Atom.make<ReadonlyArray<AsyncResult.AsyncResult<VcsListRefsResu
 /** apps/mobile's branchBadgeLabel, as a row subtitle. */
 function branchBadge(
   branch: VcsRef,
-  project: EnvironmentProject | null,
+  checkoutCwd: string | null,
   m: MessageResolver,
 ): string | undefined {
   if (branch.current) {
     return m(msg({ context: "branch badge, the checked-out branch" })`current`);
   }
-  if (branch.worktreePath && branch.worktreePath !== project?.workspaceRoot) {
+  if (branch.worktreePath && branch.worktreePath !== checkoutCwd) {
     return m(msg({ context: "branch badge, checked out in another worktree" })`worktree`);
   }
   if (branch.isRemote) {
@@ -55,7 +55,7 @@ function branchBadge(
 }
 
 /** Each page of the project's refs matching `query`; a new query starts again from the first. */
-function useBranchPages(project: EnvironmentProject | null, query: string) {
+function useBranchPages(project: EnvironmentProject | null, checkoutCwd: string, query: string) {
   const [pagination, setPagination] = useState<{
     readonly query: string;
     readonly cursors: ReadonlyArray<number | undefined>;
@@ -63,7 +63,7 @@ function useBranchPages(project: EnvironmentProject | null, query: string) {
   const cursors = pagination.query === query ? pagination.cursors : FIRST_PAGE;
   const pagesAtom = useMemo(
     () =>
-      project === null || project.workspaceRoot === ""
+      project === null || checkoutCwd === ""
         ? NO_PAGES
         : Atom.make((get) =>
             cursors.map((cursor) =>
@@ -71,7 +71,7 @@ function useBranchPages(project: EnvironmentProject | null, query: string) {
                 vcsEnvironment.listRefs({
                   environmentId: project.environmentId,
                   input: {
-                    cwd: project.workspaceRoot,
+                    cwd: checkoutCwd,
                     limit: PAGE_SIZE,
                     ...(query.length > 0 ? { query } : {}),
                     ...(cursor === undefined ? {} : { cursor }),
@@ -80,7 +80,7 @@ function useBranchPages(project: EnvironmentProject | null, query: string) {
               ),
             ),
           ),
-    [cursors, project, query],
+    [checkoutCwd, cursors, project, query],
   );
   const results = useAtomValue(pagesAtom);
   const pages = results.flatMap((result) => {
@@ -193,14 +193,18 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
   const context = useNewChatContext(props.draft);
   const { project, workspaceMode } = context;
   const worktree = workspaceMode === "worktree";
+  const checkoutCwd =
+    !worktree && props.draft.worktreePath
+      ? props.draft.worktreePath
+      : (project?.workspaceRoot ?? "");
   const canSwitch = useEnvironmentScope(context.environmentId, AuthSourceControlWriteScope);
   const [query, setQuery] = useState("");
-  const pages = useBranchPages(project, sanitizeNewRefName(query.trim()));
+  const pages = useBranchPages(project, checkoutCwd, sanitizeNewRefName(query.trim()));
   const [switching, setSwitching] = useState<string | null>(null);
   const selected = worktree ? context.baseBranch : context.currentBranch;
 
   const select = async (branch: VcsRef) => {
-    if (switching !== null || project === null) return;
+    if (switching !== null || project === null || checkoutCwd === "") return;
     dismissKeyboard();
     if (worktree) {
       updateNewChat({ baseBranch: branch.name });
@@ -217,7 +221,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
       vcsEnvironment.switchRef,
       {
         environmentId: project.environmentId,
-        input: { cwd: project.workspaceRoot, refName: branch.name },
+        input: { cwd: checkoutCwd, refName: branch.name },
       },
       { reportFailure: false },
     );
@@ -308,9 +312,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
         {branches.map((branch, index) => {
           // The outbox starts a checkout in the project folder, so another worktree's branch waits.
           const elsewhere =
-            !worktree &&
-            branch.worktreePath !== null &&
-            branch.worktreePath !== project?.workspaceRoot;
+            !worktree && branch.worktreePath !== null && branch.worktreePath !== checkoutCwd;
           return (
             <BranchRow
               key={`${branch.remoteName ?? "local"}:${branch.name}`}
@@ -322,7 +324,7 @@ function BranchPicker(props: { readonly draft: NewChatDraft }) {
                   ? m(msg("Switching…"))
                   : elsewhere
                     ? m(msg("Checked out in another worktree"))
-                    : branchBadge(branch, project, m)?.toUpperCase()
+                    : branchBadge(branch, checkoutCwd || null, m)?.toUpperCase()
               }
               selected={branch.name === selected}
               disabled={switching !== null || elsewhere || (!worktree && !canSwitch)}

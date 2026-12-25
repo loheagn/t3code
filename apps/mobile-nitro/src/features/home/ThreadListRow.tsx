@@ -73,7 +73,7 @@ import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { beginNewChat, updateNewChat } from "../../state/newChat.ts";
+import { beginNewChat, beginNewChatInWorktree, updateNewChat } from "../../state/newChat.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -1330,13 +1330,22 @@ function ThreadListRowView(props: ThreadRowData) {
         context.onStartMultiSelect(thread);
         return;
       case "new-thread-on-branch":
-        beginNewChat();
-        updateNewChat({
-          environmentId: thread.environmentId,
-          projectId: thread.projectId,
-          workspaceMode: thread.worktreePath == null ? "local" : "worktree",
-          baseBranch: thread.branch,
-        });
+        if (thread.worktreePath !== null) {
+          beginNewChatInWorktree({
+            environmentId: thread.environmentId,
+            projectId: thread.projectId,
+            worktreePath: thread.worktreePath,
+            branch: thread.branch,
+          });
+        } else {
+          beginNewChat();
+          updateNewChat({
+            environmentId: thread.environmentId,
+            projectId: thread.projectId,
+            workspaceMode: "local",
+            baseBranch: thread.branch,
+          });
+        }
         selectSplitDetail<DetailRoutes, "NewChat">(navigation, splitRole, "NewChat", undefined);
         return;
       case "copy-thread":

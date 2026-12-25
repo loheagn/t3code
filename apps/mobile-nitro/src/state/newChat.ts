@@ -71,6 +71,8 @@ export type NewChatDraft = {
   readonly repositories: ReadonlyArray<string> | null;
   /** Optional custom worktree folder and branch name; null lets the server auto-name. */
   readonly worktreeName?: string | null;
+  /** An existing worktree path to reuse in local mode instead of creating a new worktree. */
+  readonly worktreePath?: string | null;
   /** A pull request the thread starts from, in its own worktree at the PR's head. */
   readonly pullRequestReference?: string;
 };
@@ -263,17 +265,38 @@ export function beginNewChatFromPullRequest(input: {
   return draft;
 }
 
+/** Opens a draft targeting an existing worktree directly, without creating a new one. */
+export function beginNewChatInWorktree(input: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+  readonly worktreePath: string;
+  readonly branch: string | null;
+}): NewChatDraft {
+  const draft: NewChatDraft = {
+    ...freshDraft(),
+    environmentId: input.environmentId,
+    projectId: input.projectId,
+    workspaceMode: "local",
+    baseBranch: input.branch,
+    worktreePath: input.worktreePath,
+  };
+  appAtomRegistry.set(newChatDraftAtom, draft);
+  return draft;
+}
+
 export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): void {
   const current = appAtomRegistry.get(newChatDraftAtom);
   if (current === null) return;
-  const { pullRequestReference, ...rest } = current;
-  // A pull request belongs to the project it was opened on.
+  const { pullRequestReference, worktreePath, ...rest } = current;
+  // A pull request or existing worktree belongs to the project it was opened on.
   const sameProject =
     (patch.environmentId === undefined || patch.environmentId === current.environmentId) &&
     (patch.projectId === undefined || patch.projectId === current.projectId);
+  const keepWorktreePath = sameProject && patch.workspaceMode !== "worktree";
   appAtomRegistry.set(newChatDraftAtom, {
     ...rest,
     ...(sameProject && pullRequestReference !== undefined ? { pullRequestReference } : {}),
+    ...(keepWorktreePath && worktreePath !== undefined ? { worktreePath } : {}),
     ...patch,
   });
 }
@@ -379,8 +402,11 @@ export async function startNewChat(input: {
   const workspaceMode = canWorktree
     ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
     : "local";
+  const existingWorktreePath = workspaceMode === "worktree" ? null : (draft.worktreePath ?? null);
   const branch =
-    workspaceMode === "worktree" ? (draft.baseBranch ?? input.currentBranch) : input.currentBranch;
+    workspaceMode === "worktree" || existingWorktreePath !== null
+      ? (draft.baseBranch ?? input.currentBranch)
+      : input.currentBranch;
   const startFromOrigin =
     input.isGitRepo !== false &&
     (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
@@ -414,6 +440,7 @@ export async function startNewChat(input: {
     workspaceMode,
     branch,
     startFromOrigin,
+    ...(existingWorktreePath !== null ? { worktreePath: existingWorktreePath } : {}),
     ...(workspaceMode === "worktree" && draft.repositories !== null
       ? { repositories: draft.repositories }
       : {}),

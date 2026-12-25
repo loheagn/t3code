@@ -93,6 +93,7 @@ vi.mock("./threads.ts", () => ({
 import * as drafts from "./composerDrafts.ts";
 import {
   beginNewChatFromPullRequest,
+  beginNewChatInWorktree,
   newChatDraftAtom,
   newChatSent,
   pendingTasksAtom,
@@ -236,4 +237,31 @@ it("holds an incoming share until the sent draft is reset, and releases it when 
   const failing = sendNewChat(sent.threadId, () => Promise.reject(new Error("disk full")));
   await newChatSent(sent.threadId);
   await expect(failing).rejects.toThrow("disk full");
+});
+
+it("starts a chat in an existing worktree and drops the path when switching modes or projects", async () => {
+  beginNewChatInWorktree({
+    environmentId: EnvironmentId.make("env"),
+    projectId: ProjectId.make("project"),
+    worktreePath: "/repo/.t3/worktrees/feature",
+    branch: "feat/existing",
+  });
+  await send();
+  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
+    workspaceMode: "local",
+    worktreePath: "/repo/.t3/worktrees/feature",
+    branch: "feat/existing",
+  });
+
+  updateNewChat({ workspaceMode: "worktree" });
+  expect(appAtomRegistry.get(newChatDraftAtom)?.worktreePath).toBeUndefined();
+
+  beginNewChatInWorktree({
+    environmentId: EnvironmentId.make("env"),
+    projectId: ProjectId.make("project"),
+    worktreePath: "/repo/.t3/worktrees/feature",
+    branch: "feat/existing",
+  });
+  selectNewChatProject(EnvironmentId.make("env"), ProjectId.make("other"));
+  expect(appAtomRegistry.get(newChatDraftAtom)?.worktreePath).toBeUndefined();
 });

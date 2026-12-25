@@ -333,6 +333,7 @@ function Panel({
   forceNewWorktree = false,
   onMachines = false,
   withScripts = false,
+  onNewThreadInWorktree,
 }: {
   fixture: ReturnType<typeof setup>;
   draftId?: DraftId;
@@ -344,6 +345,7 @@ function Panel({
   forceNewWorktree?: boolean;
   onMachines?: boolean;
   withScripts?: boolean;
+  onNewThreadInWorktree?: () => void;
 }) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
@@ -397,6 +399,7 @@ function Panel({
           startFromOrigin={false}
           onStartFromOriginChange={noop}
           onComposerFocusRequest={noop}
+          {...(onNewThreadInWorktree ? { onNewThreadInWorktree } : {})}
           onRunProjectScript={noop}
           onAddProjectScript={scriptResult}
           onUpdateProjectScript={scriptResult}
@@ -578,4 +581,57 @@ it("gives screen readers the context row's details in its name, on an element wi
   // NVDA browse mode ignores the name of an element without a role.
   await expect.element(row).toHaveAttribute("role");
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
+});
+
+it("offers New thread in this worktree only for started worktree threads", async () => {
+  const worktreePath = "/work/repo/.t3/worktrees/feature";
+  const onNewThreadInWorktree = vi.fn();
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: worktreePath,
+    repo: {
+      currentBranch: "feat/demo",
+      refs: [{ name: "feat/demo", current: true, isDefault: false, worktreePath }],
+    },
+  });
+
+  await using worktreeScreen = await render(
+    <Panel
+      fixture={fixture}
+      worktreePath={worktreePath}
+      isGitRepo
+      offersWorkspaceModes
+      onNewThreadInWorktree={onNewThreadInWorktree}
+    />,
+  );
+  const button = page.getByRole("button", { name: "New thread in this worktree", exact: true });
+  await expect.element(button).toBeVisible();
+  await button.click();
+  expect(onNewThreadInWorktree).toHaveBeenCalledTimes(1);
+  await worktreeScreen.unmount();
+
+  await using localScreen = await render(
+    <Panel
+      fixture={fixture}
+      worktreePath={null}
+      isGitRepo
+      offersWorkspaceModes
+      onNewThreadInWorktree={onNewThreadInWorktree}
+    />,
+  );
+  await expect.element(button).not.toBeInTheDocument();
+  await localScreen.unmount();
+
+  await using draftScreen = await render(
+    <Panel
+      fixture={fixture}
+      draftEnvMode="local"
+      worktreePath={worktreePath}
+      isGitRepo
+      offersWorkspaceModes
+      onNewThreadInWorktree={onNewThreadInWorktree}
+    />,
+  );
+  await expect.element(button).not.toBeInTheDocument();
+  await draftScreen.unmount();
 });

@@ -386,11 +386,14 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     ) : null;
 
   const worktree = workspaceMode === "worktree";
+  const activeWorktreePath = !worktree ? (draft.worktreePath ?? null) : null;
   const pullRequest =
     worktree && draft.pullRequestReference
       ? sourceControlClients.parseChangeRequestUrl(draft.pullRequestReference)
       : null;
-  const shownBranch = worktree ? baseBranch : currentBranch;
+  const shownBranch = worktree
+    ? baseBranch
+    : (currentBranch ?? (activeWorktreePath !== null ? draft.baseBranch : null));
   const branchLabel =
     pullRequest !== null
       ? m(
@@ -459,11 +462,21 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
   const workspaceControls = (
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
       <InlineControl
-        icon={<WorkspaceIcon worktree={worktree} />}
-        label={worktree ? m(msg("New worktree")) : m(msg("Current checkout"))}
+        icon={<WorkspaceIcon worktree={worktree || activeWorktreePath !== null} />}
+        label={
+          worktree
+            ? m(msg("New worktree"))
+            : activeWorktreePath !== null
+              ? m(msg("Current worktree"))
+              : m(msg("Current checkout"))
+        }
         {...(context.canWorktree
           ? {
-              onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),
+              onPress: () =>
+                updateNewChat({
+                  workspaceMode: worktree ? "local" : "worktree",
+                  ...(worktree ? {} : { worktreePath: null }),
+                }),
             }
           : {})}
       />

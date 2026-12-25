@@ -80,6 +80,8 @@ const QueuedNewChat = Schema.Struct({
   repositories: Schema.optional(Schema.Array(Schema.String)),
   /** Optional custom worktree folder and branch name. */
   worktreeName: Schema.optional(Schema.String),
+  /** Existing worktree path reused in local mode instead of preparing a new worktree. */
+  worktreePath: Schema.optional(Schema.NullOr(Schema.String)),
   /** A pull request whose worktree the thread runs in, checked out at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
   /** Context chips the first message carries, such as the pull request it is about. */
@@ -187,7 +189,7 @@ export function withLaunchingThreads(
               projectId: chat.projectId,
               branch: chat.branch,
               workspaceMode: chat.workspaceMode,
-              worktreePath: null,
+              worktreePath: chat.worktreePath ?? null,
             },
           },
           chat.title,
@@ -449,7 +451,11 @@ function retryOrFail(chat: QueuedNewChat, cause: Cause.Cause<unknown>, fallback:
 async function pullRequestWorkspace(chat: QueuedNewChat, signal: AbortSignal) {
   // Older builds saved the pull request even for a Current checkout chat.
   if (chat.pullRequestReference === undefined || chat.workspaceMode !== "worktree")
-    return { workspaceMode: chat.workspaceMode, branch: chat.branch, worktreePath: null };
+    return {
+      workspaceMode: chat.workspaceMode,
+      branch: chat.branch,
+      worktreePath: chat.workspaceMode === "worktree" ? null : (chat.worktreePath ?? null),
+    };
   const checkout = await runAtomCommand(
     appAtomRegistry,
     gitEnvironment.preparePullRequestThread,

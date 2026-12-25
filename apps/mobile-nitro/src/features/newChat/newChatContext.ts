@@ -149,11 +149,15 @@ export function useNewChatContext(draft: NewChatDraft) {
   const scratchOffered = (config?.scratchWorkspaceRoot ?? null) !== null;
   const scratchReady = scratchOffered && target?.connected === true;
 
+  const checkoutCwd =
+    draft.workspaceMode !== "worktree" && draft.worktreePath
+      ? draft.worktreePath
+      : (project?.workspaceRoot ?? "");
   const branchesResult = useAtomValue(
-    environmentId !== null && project !== null && !isScratchDraft && project.workspaceRoot !== ""
+    environmentId !== null && project !== null && !isScratchDraft && checkoutCwd !== ""
       ? vcsEnvironment.listRefs({
           environmentId,
-          input: { cwd: project.workspaceRoot, limit: 100 },
+          input: { cwd: checkoutCwd, limit: 100 },
         })
       : NO_RESULT,
   );

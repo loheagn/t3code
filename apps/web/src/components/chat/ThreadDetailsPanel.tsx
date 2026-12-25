@@ -47,7 +47,8 @@ import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { useRightPanelStore } from "../../rightPanelStore";
+import { SlidersHorizontalIcon, SquarePenIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -95,6 +96,7 @@ interface ThreadDetailsPanelProps extends Pick<
   onWorktreeNameChange?: (worktreeName: string | null) => void;
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest: () => void;
+  onNewThreadInWorktree?: () => void;
   onOpenChanges?: () => void;
   onRunProjectScript: (script: ProjectScript) => void;
   onAddProjectScript: ComponentProps<typeof ProjectScriptsControl>["onAddScript"];
@@ -148,6 +150,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     props.offersWorkspaceModes &&
     (props.forceNewWorktree || (props.envMode === "worktree" && props.worktreePath === null));
   const showChanges = visible.changes && !awaitsNewWorktree;
+  const showNewThreadInWorktree =
+    props.isServerThread &&
+    props.worktreePath !== null &&
+    offersGit &&
+    (props.offersWorkspaceModes || taskFolder !== null) &&
+    props.onNewThreadInWorktree !== undefined;
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -185,7 +193,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       handle={props.handle}
       contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)
-        .join()}:${showChanges}`}
+        .join()}:${showChanges}:${showNewThreadInWorktree}`}
       onContextMenu={(event) => {
         // Popups the card opens bubble here through React; they, fields, links, and selected text
         // keep their own menus.
@@ -243,11 +251,32 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             />
           ) : null,
           workspace: show.workspace ? (
-            <BranchToolbar
-              {...runContextProps}
-              panelSection="workspace"
-              machineRowHidden={!show.environment}
-            />
+            <>
+              <BranchToolbar
+                {...runContextProps}
+                panelSection="workspace"
+                machineRowHidden={!show.environment}
+              />
+              {showNewThreadInWorktree ? (
+                <ThreadDetailsControl
+                  size="xs"
+                  variant="ghost"
+                  part="row"
+                  panel
+                  onClick={() => {
+                    useRightPanelStore
+                      .getState()
+                      .setThreadPanelOpen(activeThreadRef, "popover", false);
+                    props.onNewThreadInWorktree?.();
+                  }}
+                >
+                  <SquarePenIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+                  <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                    <T>New thread in this worktree</T>
+                  </span>
+                </ThreadDetailsControl>
+              ) : null}
+            </>
           ) : null,
           openIn: show.openIn ? (
             <OpenInPicker

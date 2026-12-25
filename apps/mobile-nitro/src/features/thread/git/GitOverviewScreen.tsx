@@ -13,6 +13,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../../i18n/messages.ts";
 import { useInspectorPane } from "../../../navigation/splitView.ts";
 import type { DetailRoutes } from "../../../routes.ts";
+import { beginNewChatInWorktree } from "../../../state/newChat.ts";
 import { GroupedRow, GroupedSection } from "../../../ui/Grouped.tsx";
 import { NavigationBar } from "../../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../../ui/ScrollPage.tsx";
@@ -234,6 +235,27 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
                 {worktreePath}
               </Text>
             </View>
+            {git.shell === null ? null : (
+              <GroupedRow
+                icon="square.and.pencil"
+                title={m(msg("New thread in this worktree"))}
+                onPress={() => {
+                  const shell = git.shell;
+                  if (shell === null) return;
+                  const open = () => {
+                    beginNewChatInWorktree({
+                      environmentId: shell.environmentId,
+                      projectId: shell.projectId,
+                      worktreePath,
+                      branch: resolveCheckoutBranch(status, shell.branch),
+                    });
+                    if (inspector !== undefined) navigation.push("NewChat");
+                    else navigation.replace("NewChat");
+                  };
+                  openFromInspector(open);
+                }}
+              />
+            )}
             <GroupedRow
               icon="doc.on.doc"
               title={m(msg("Copy path"))}
